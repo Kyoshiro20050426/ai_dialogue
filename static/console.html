@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>対話コンソール</title>
+  <style>
+    :root {
+      --bg: #0e0f11; --panel: #17191c; --line: #2a2d32; --fg: #e6e6e6; --dim: #8b9098;
+      --accent: #9ec5ff; --err: #ff8a8a; --ok: #8fe0a8;
+      font-family: "Hiragino Sans", system-ui, sans-serif; font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--fg); }
+    header { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
+    header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+    .st { color: var(--dim); white-space: nowrap; }
+    .st b { color: var(--fg); font-weight: 500; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); margin-right: 6px; vertical-align: 1px; }
+    .dot.on { background: var(--ok); }
+    .dot.busy { background: #ffd27a; }
+    main { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 16px; padding: 16px; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+    h2 { font-size: 13px; color: var(--dim); font-weight: 600; margin: 0 0 10px; letter-spacing: .05em; }
+    label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: 12px; }
+    input, select, textarea, button { font: inherit; color: var(--fg); background: #0b0c0e; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; }
+    textarea { min-height: 96px; resize: vertical; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+    .btns { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    button { width: auto; cursor: pointer; background: #23262b; }
+    button.primary { background: #27415f; border-color: #35557a; }
+    button:hover { filter: brightness(1.2); }
+    .note { color: var(--dim); font-size: 12px; margin: 6px 0 0; }
+    #say { display: flex; gap: 8px; }
+    #log { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; max-height: calc(100vh - 260px); overflow: auto; }
+    .e { padding: 5px 0; border-bottom: 1px solid #1f2226; display: grid; grid-template-columns: 64px 70px 1fr; gap: 8px; }
+    .e .t { color: var(--dim); }
+    .e .k { color: var(--accent); }
+    .e.error .k, .e.error .x { color: var(--err); }
+    .e .x { white-space: pre-wrap; word-break: break-all; }
+    .e .m { color: var(--dim); }
+    .e.timing .x, .e.system .x { color: var(--dim); }
+    label.check { display: flex; gap: 8px; align-items: center; color: var(--fg); font-size: 13px; margin-top: 4px; }
+    label.check input { width: auto; }
+    .api { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
+    .api h3 { font-size: 13px; margin: 8px 0 0; font-weight: 600; }
+    .api .btns { align-items: center; margin-top: 8px; }
+    .res { font-size: 12px; color: var(--dim); }
+    .res.ok { color: var(--ok); }
+    .res.ng { color: var(--err); }
+    #history { max-height: 220px; overflow: auto; font-size: 13px; }
+    #history p { margin: 4px 0; }
+    #history .u { color: var(--accent); }
+    .trk { display: grid; grid-template-columns: 18px 1fr 1fr auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #1f2226; }
+    .trk .now { color: var(--ok); text-align: center; }
+    .trk .file { grid-column: 2 / 5; color: var(--dim); font-size: 11.5px; margin-top: -2px; word-break: break-all; }
+    .trk .ops { display: flex; gap: 4px; }
+    .trk .ops button { padding: 5px 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>対話コンソール</h1>
+    <span class="st"><span id="busyDot" class="dot"></span><b id="busy">-</b></span>
+    <span class="st">LLM <b id="sLlm">-</b> <span id="sLlmSt"></span></span>
+    <span class="st">ASR <b id="sAsr">-</b></span>
+    <span class="st">TTS <b id="sTts">-</b></span>
+    <span class="st">メモリ <b id="sMem">-</b></span>
+    <span class="st">画面 <b id="sDisp">-</b></span>
+    <span class="st"><a href="/" target="ai-dialogue-display" style="color:var(--accent)">対話画面を開く</a></span>
+    <span class="st"><a href="/avatar-console" target="ai-dialogue-avatar-console" style="color:var(--accent)">アバター用コンソール</a></span>
+  </header>
+
+  <main>
+    <div>
+      <section>
+        <h2>LLM</h2>
+        <label for="llm">モデル</label>
+        <select id="llm"></select>
+        <p class="note" id="geminiNote"></p>
+        <label for="system_prompt">システムプロンプト</label>
+        <textarea id="system_prompt"></textarea>
+        <div class="row">
+          <div><label for="temperature">温度</label><input id="temperature" type="number" step="0.05" min="0" max="2"></div>
+          <div><label for="top_p">top_p</label><input id="top_p" type="number" step="0.05" min="0" max="1"></div>
+          <div><label for="top_k">top_k</label><input id="top_k" type="number" step="1" min="0"></div>
+        </div>
+        <div class="row">
+          <div><label for="max_new_tokens">最大トークン</label><input id="max_new_tokens" type="number" step="10" min="10"></div>
+          <div><label for="history_turns">覚える往復数</label><input id="history_turns" type="number" step="1" min="0"></div>
+        </div>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>会話の流れ</h2>
+        <label class="check"><input id="turn_directives" type="checkbox"> 毎ターンの指示（返し方・質問への答え方・締めくくりの誘い）を付ける</label>
+        <p class="note">OFFにすると、相手の発言をそのままLLMに渡します（素のAI）。声かけ、別れの言葉、上限での締めくくりは、OFFでも働きます。</p>
+        <div class="row">
+          <div><label for="greet_mode">AIから声をかける</label>
+            <select id="greet_mode">
+              <option value="tap">画面をタップしたら</option>
+              <option value="auto">会話が終わると自動で</option>
+              <option value="off">しない（人が先に話す）</option>
+            </select></div>
+          <div><label for="greet_delay_sec">自動のとき、次に声をかけるまで（秒）</label><input id="greet_delay_sec" type="number" min="2" step="1"></div>
+        </div>
+        <div class="btns"><button id="greet">いま声をかける</button></div>
+        <p class="note">声をかけた一言は往復数にも会話履歴にも入れず、「最初にこう声をかけた」ことだけをLLMに伝えます。ブラウザは、画面を一度クリックするまで音を出せないので、起動直後は一度タップしてください。</p>
+        <label for="opening_question">最初のひとこと（声をかけるとき、あいさつのあとにこの意味のことをたずねます）</label>
+        <input id="opening_question">
+        <p class="note">相手が質問してきたときは、返し方の一覧は使わず、自分なりに答えてから、その話題で相手の体験や知っていることを聞きます。</p>
+        <label for="question_styles">返し方（1行に1つ。毎回この中から1つ選んで指示します。直近と同じものは避けます）</label>
+        <textarea id="question_styles" style="min-height:180px"></textarea>
+        <div class="row">
+          <div><label for="soft_end_turns">締めくくってよい往復</label><input id="soft_end_turns" type="number" min="0" step="1"></div>
+          <div><label for="max_turns">必ず締めくくる往復</label><input id="max_turns" type="number" min="0" step="1"></div>
+          <div><label for="idle_reset_sec">放置でリセット（秒）</label><input id="idle_reset_sec" type="number" min="0" step="10"></div>
+        </div>
+        <div class="row">
+          <div><label for="short_reply_chars">「短い返事」の文字数</label><input id="short_reply_chars" type="number" min="0" step="1"></div>
+          <div><label for="short_reply_count">短い返事が何回続いたら締める</label><input id="short_reply_count" type="number" min="0" step="1"></div>
+        </div>
+        <label for="unknown_lines">返事が得られなかったときの言葉（1行に1つ。毎回この中から選んで話します）</label>
+        <textarea id="unknown_lines" style="min-height:110px"></textarea>
+        <label for="rest_lines">サーバーにつながらないときの言葉（1行に1つ）</label>
+        <textarea id="rest_lines" style="min-height:110px"></textarea>
+        <label for="end_words">別れの言葉（読点区切り。言われたら締めくくる）</label>
+        <input id="end_words">
+        <p class="note">「締めくくってよい往復」から先は、AIが自然に終われると判断したとき、または「はい」「そうですね」のような短い返事が続いたときに締めくくります。「必ず締めくくる往復」か別れの言葉で必ず終わります。終わると、表示が奥へ消えて最初の状態に戻ります。0 にするとその仕組みは無効です。</p>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>外部API</h2>
+        <p class="note">キーは secrets.json に保存し、画面には末尾4文字だけ出します。キー欄を空のまま保存すると、前のキーをそのまま使います。接続に成功すると、使えるモデルが上の「モデル」に並びます。外部APIを使うと、会話の内容がその接続先に送られます。</p>
+
+        <div class="api">
+          <h3>Gemini</h3>
+          <label for="gemini_api_key">APIキー</label>
+          <input id="gemini_api_key" type="password" autocomplete="off">
+          <div class="btns"><button data-test="gemini">保存して接続テスト</button><span class="res" id="res_gemini"></span></div>
+        </div>
+
+        <div class="api">
+          <h3>OpenAI互換（OpenAI・LM Studio・vLLM など）</h3>
+          <label for="openai_base_url">ベースURL</label>
+          <input id="openai_base_url" placeholder="https://api.openai.com/v1">
+          <label for="openai_api_key">APIキー</label>
+          <input id="openai_api_key" type="password" autocomplete="off">
+          <div class="btns"><button data-test="openai">保存して接続テスト</button><span class="res" id="res_openai"></span></div>
+        </div>
+
+        <div class="api">
+          <h3>Ollama（他のサーバーも可）</h3>
+          <label for="ollama_base_url">ベースURL</label>
+          <input id="ollama_base_url" placeholder="http://localhost:11434">
+          <label for="ollama_api_key">トークン（必要なときだけ）</label>
+          <input id="ollama_api_key" type="password" autocomplete="off">
+          <div class="btns"><button data-test="ollama">保存して接続テスト</button><span class="res" id="res_ollama"></span></div>
+          <p class="note">推論（think）はオフで呼びます。</p>
+        </div>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>音声認識とマイク</h2>
+        <label for="asr_model">音声認識のエンジン（「設定を反映」で切り替え）</label>
+        <select id="asr_model"></select>
+        <div class="row">
+          <div><label for="asr_language">言語</label><select id="asr_language"></select></div>
+          <div><label for="mic_mode">マイクの使い方</label>
+            <select id="mic_mode">
+              <option value="ptt">押している間だけ聞く</option>
+              <option value="always">常に聞く（話し終えたら返事）</option>
+            </select></div>
+        </div>
+        <p class="note">kotoba-whisper は日本語専用です。ほかの言語や「自動判定」には、Whisper large-v3-turbo などの多言語のモデルか、Gemini を選んでください（ローカルのモデルは、最初に選んだときにダウンロードします）。Gemini・OpenAI互換を選ぶと、録音した声がその会社のサーバーへ送られます。</p>
+        <div id="vadBox">
+          <label for="vad_level_db">話し声とみなす大きさ（周りの音より何dB大きいか） <span id="vad_level_db_v"></span></label>
+          <input id="vad_level_db" type="range" min="3" max="30" step="1" style="padding:0">
+          <label for="vad_min_db">これより小さい音は無視（dBFS） <span id="vad_min_db_v"></span></label>
+          <input id="vad_min_db" type="range" min="-80" max="-20" step="1" style="padding:0">
+          <div class="row">
+            <div><label for="vad_silence_ms">話し終えたとみなす間（ms）</label><input id="vad_silence_ms" type="number" min="200" max="5000" step="50"></div>
+            <div><label for="vad_min_speech_ms">これより短い音は送らない（ms）</label><input id="vad_min_speech_ms" type="number" min="0" max="3000" step="50"></div>
+            <div><label for="vad_max_sec">1回の発言の上限（秒）</label><input id="vad_max_sec" type="number" min="3" max="120" step="1"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="vad_barge_in"> AIが話している間も聞く（話しかけると割り込む。オフならAIの声を拾わない）</label>
+          <p class="note" id="micLevel">マイクの音：（常に聞くモードで、対話画面をクリックすると表示）</p>
+          <div style="height:6px;background:#0b0c0e;border-radius:3px;position:relative;margin-top:4px">
+            <div id="micBar" style="position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);border-radius:3px"></div>
+            <div id="micThr" style="position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--err);left:0"></div>
+          </div>
+        </div>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>音声合成</h2>
+        <div class="row">
+          <div><label for="tts_engine">エンジン</label>
+            <select id="tts_engine">
+              <option value="auto">自動（AivisSpeech → say）</option>
+              <option value="aivis">AivisSpeech</option>
+              <option value="say">macOS say</option>
+            </select></div>
+          <div><label for="aivis_speed">話速（Aivis）</label><input id="aivis_speed" type="number" step="0.05" min="0.5" max="2"></div>
+        </div>
+        <label for="aivis_speaker">話者（AivisSpeech）</label>
+        <select id="aivis_speaker"></select>
+        <label for="say_voice">sayの声</label>
+        <input id="say_voice" placeholder="Kyoko">
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>画面</h2>
+        <label for="text_fluid">文字のヌルヌル度 <span id="text_fluid_v"></span></label>
+        <input id="text_fluid" type="range" min="0" max="4" step="0.1" style="padding:0">
+        <label for="text_settle_ms">出たての文字が落ち着くまで <span id="text_settle_ms_v"></span></label>
+        <input id="text_settle_ms" type="range" min="60" max="1200" step="20" style="padding:0">
+        <p class="note">文字は出た瞬間だけヌルヌルして、すぐ止まります（声の大きさとは連動しません）。ヌルヌル度は0で揺れなし、1が標準。「落ち着くまで」は小さいほど急に固まります。どちらも動かすとすぐ画面に反映されます。</p>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>BGM</h2>
+        <p class="note" id="bgmNow" style="margin-top:0">-</p>
+        <div class="btns" style="margin-top:8px">
+          <button data-bgm="prev">⏮ 前の曲</button>
+          <button data-bgm="play">▶ 再生</button>
+          <button data-bgm="pause">⏸ 一時停止</button>
+          <button data-bgm="next">次の曲 ⏭</button>
+        </div>
+        <label class="check"><input type="checkbox" id="bgm_enabled"> BGMを流す</label>
+        <label class="check"><input type="checkbox" id="bgm_shuffle"> ランダム再生</label>
+        <label class="check"><input type="checkbox" id="bgm_caption"> 曲が始まるとき、右上に曲名と作曲者を出す</label>
+        <label for="bgm_volume">音量 <span id="bgm_volume_v"></span></label>
+        <input id="bgm_volume" type="range" min="0" max="1" step="0.01" style="padding:0">
+        <label for="bgm_duck">AIが話している間・録音中の音量（ふだんの何倍にするか） <span id="bgm_duck_v"></span></label>
+        <input id="bgm_duck" type="range" min="0" max="1" step="0.05" style="padding:0">
+        <label>曲の並び（上から順に流れます。曲名と作曲者は書き換えるとすぐ保存）</label>
+        <div id="bgmList"></div>
+        <label for="bgmFile">曲を追加（wav / mp3 / m4a / ogg / flac、複数選べます）</label>
+        <input id="bgmFile" type="file" multiple accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*">
+        <p class="note" id="bgmUp"></p>
+        <p class="note">BGMは、音を鳴らす担当の対話画面だけで流れます。最初に対話画面を一度クリックするまでは鳴りません（ブラウザの決まり）。曲のファイルは <code>ai_dialogue/bgm/</code> に置かれます。</p>
+      </section>
+
+      <div class="btns">
+        <button class="primary" id="save">設定を反映</button>
+        <button id="reset">会話履歴をリセット</button>
+        <button id="interrupt">話すのを止める</button>
+      </div>
+
+      <section style="margin-top:16px">
+        <h2>コンソールから話しかける</h2>
+        <form id="say"><input id="sayText" placeholder="ここから入力すると対話画面に出ます"><button class="primary">送信</button></form>
+      </section>
+
+      <section style="margin-top:16px">
+        <h2>会話履歴（LLMに渡している分）</h2>
+        <div id="history"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>ログ</h2>
+      <div id="log"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/console.js"></script>
+</body>
+</html>

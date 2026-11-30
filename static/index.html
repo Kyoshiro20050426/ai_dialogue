@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>対話</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- three.js は手元に置いた版を使う（オフラインの会場でも動くように） -->
+  <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <!-- 背景層：アバター（static/avatar/。いまは白い点の人形、後で Gaussian-VRM に置き換える） -->
+  <div id="bg-layer" aria-hidden="true"></div>
+
+  <!-- 音声波形（半透明） -->
+  <canvas id="wave" aria-hidden="true"></canvas>
+
+  <!-- 入力と出力の文字（WebGLのシェーダーで描く。#line は読み上げソフト用の見えない文字） -->
+  <canvas id="textfx" aria-hidden="true"></canvas>
+  <p id="line" class="sr-only" aria-live="polite"></p>
+
+  <p id="hint" class="hint"></p>
+
+  <!-- BGMの曲名と作曲者（曲が始まるときだけ、右上に出る） -->
+  <div id="bgm-caption" aria-live="polite"></div>
+
+  <form id="bar" autocomplete="off">
+    <button type="button" id="mic" class="icon" aria-label="押している間だけ話す（スペースキー長押しでも可）" title="押している間だけ話す（スペースキー長押しでも可）">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <input id="input" type="text" placeholder="入力欄" aria-label="入力欄">
+    <button type="submit" id="send" class="icon" aria-label="送信">↑</button>
+  </form>
+
+  <script type="module" src="/static/main.js"></script>
+</body>
+</html>

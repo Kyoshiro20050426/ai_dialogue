@@ -1,0 +1,18 @@
+[project]
+name = "ai-dialogue"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "accelerate>=1.16.0",
+    "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
+    "httpx>=0.29.0",
+    "numpy>=2.5.5",
+    "psutil>=7.2.2",
+    "python-dotenv>=1.2.4",
+    "soundfile>=0.14.0",
+    "torch>=2.15.0",
+    "transformers>=5.24.1",
+    "uvicorn[standard]>=0.54.0",
+]

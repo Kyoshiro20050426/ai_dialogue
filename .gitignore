@@ -1,0 +1,35 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# ローカル設定・秘密情報（各自の環境で作られる。上げない）
+.env
+secrets.json
+config.json
+avatar.json
+
+# 作品の人格（システムプロンプト・返し方・代わりの言葉）と、そのメモ。公開しない
+persona.json
+presets/
+
+# 背景のBGM（大きく、権利の都合もあるので入れない。各自 bgm/ に置く）
+bgm/
+
+# 追加中の途中のファイル（BGMのアップロードなど）
+*.part
+
+# macOS
+.DS_Store
+
+# 実在の人を撮影・作成したアバター（肖像にかかわるので入れない）
+*.gvrm
+*.ply
+*.spz
+avatars/

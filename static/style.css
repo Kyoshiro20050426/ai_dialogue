@@ -1,0 +1,120 @@
+:root {
+  --bg: #000;
+  --fg: #fff;
+  --wave: rgba(255, 255, 255, 0.5);
+  --mincho: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
+  --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  overflow: hidden;
+}
+
+/* 層の順番：背景(0) → 波形(1) → 文字(2) → 入力欄(3) */
+#bg-layer { position: fixed; inset: 0; z-index: 0; }
+#wave { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+
+/* 文字はシェーダーで描く（static/textfx.js） */
+#textfx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.hint {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: calc(7vh + 104px);
+  z-index: 3;
+  margin: 0;
+  text-align: center;
+  font-family: var(--sans);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.45);
+  min-height: 1em;
+  pointer-events: none;
+}
+
+#bar {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  bottom: 7vh;
+  transform: translateX(-50%);
+  width: min(51.5vw, 990px);
+  min-width: min(560px, calc(100vw - 32px));
+  height: clamp(56px, 9.2vh, 100px);
+  display: flex;
+  align-items: center;
+  background: #fff;
+  color: #000;
+}
+
+#input {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #000;
+  font-family: var(--sans);
+  font-size: clamp(16px, 1.6vw, 28px);
+  text-align: center;
+}
+#input::placeholder { color: #000; opacity: 1; }
+#input:focus::placeholder { opacity: 0.25; }
+
+.icon {
+  flex: none;
+  width: clamp(48px, 5vw, 72px);
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: #000;
+  font-size: clamp(20px, 2vw, 34px);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.icon:focus-visible { outline: 2px solid #000; outline-offset: -6px; }
+#mic.rec { color: #c00; }
+#mic.always { color: #c00; }  /* 常に聞くモード：聞いている */
+#mic.always.muted { color: #999; }
+#mic.rec svg { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+body.recording #bar { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5); }
+
+/* BGMの曲名（右上・右揃え。2秒で出て、3秒見せて、2秒で消える） */
+#bgm-caption {
+  position: fixed;
+  top: 4vh;
+  right: 4vw;
+  z-index: 4;
+  text-align: right;
+  font-family: var(--mincho);
+  color: var(--fg);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#bgm-caption .t { font-size: 40pt; line-height: 1.25; }
+#bgm-caption .a { font-size: 20pt; line-height: 1.4; }
+#bgm-caption.show { animation: bgm-caption 7s linear forwards; }
+@keyframes bgm-caption {
+  0% { opacity: 0; animation-timing-function: ease-in-out; }
+  28.571% { opacity: 1; }  /* 2秒 */
+  71.429% { opacity: 1; animation-timing-function: ease-in-out; }  /* 5秒 */
+  100% { opacity: 0; }  /* 7秒 */
+}
