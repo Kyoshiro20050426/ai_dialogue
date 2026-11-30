@@ -34,7 +34,13 @@ uniform float time;
 uniform float amount;  // 出たての文字のヌルヌル度（コンソールで調整）
 uniform float scale;   // 文字の大きさ（画素）
 
-// 3Dシンプレックスノイズ（Ashima Arts / Ian McEwan, MIT License）
+// 3Dシンプレックスノイズ（webgl-noise）
+//      Author : Ian McEwan, Ashima Arts.
+//  Maintainer : stegu (Stefan Gustavson)
+//     License : Copyright (C) 2011 Ashima Arts. All rights reserved.
+//               Distributed under the MIT License. See THIRD_PARTY_NOTICES.md.
+//               https://github.com/ashima/webgl-noise
+//               https://github.com/stegu/webgl-noise
 vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 permute(vec4 x) { return mod289(((x * 34.0) + 10.0) * x); }

@@ -2,6 +2,8 @@
 
 話しかける（またはキーボードで打つ）と、AIが文字と声で返します。黒い画面に明朝体の文字と、半透明の音声波形が出ます。
 
+*Inspired by null²* ― 大阪・関西万博（2025）のシグネチャーパビリオン「null²」に着想を得て作った、個人の試作です。null² の公式のプロジェクトではなく、関係者による制作でもありません。null² の映像・音声・ロゴなどの素材は使っていません。
+
 ```
 マイク ─▶ kotoba-whisper ─▶ Qwen3（推論オフ） ─▶ 文ごとに音声合成 ─▶ ブラウザ（文字・波形・再生）
 キーボード ───────────────┘                    （AivisSpeech／macOS say）
@@ -214,23 +216,34 @@ static/bgm.js    背景のBGM（再生・ダッキング・曲名の表示）
 bgm/             BGMの曲（.gitignore 済み）
 static/vendor/   three.js 0.170.0（オフラインでも動くよう手元に置いた。MIT）
 persona.example.json  人格の設定の見本（コピーして persona.json にする。persona.json は Git に入らない）
+LICENSE          このリポジトリのライセンス（MIT）
+THIRD_PARTY_NOTICES.md  同梱している第三者のコードの著作権表示と許諾表示
 start.command    ダブルクリックで起動（uv sync → サーバー起動 → ブラウザで開く）
 ```
 
 ## ライセンス
 
-**このリポジトリのライセンス：未定**（決まるまでは、作者に断りなく使ったり配ったりしないでください）。
+**このリポジトリのコードは MIT License で公開しています**（[LICENSE](LICENSE)）。
 
-使っているもの・同梱しているものと、その注意：
+同梱している第三者のコードは、それぞれのライセンスに従います。著作権表示と許諾表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
 
-| もの | ライセンス・規約 | 同梱 | 注意 |
+### 同梱しているもの
+
+| もの | 場所 | ライセンス | 守っていること |
 |---|---|---|---|
-| three.js 0.170.0（`static/vendor/three.module.min.js`） | MIT | する | ファイルの先頭に著作権表示あり。消さない |
-| kotoba-whisper-v2.0（音声認識） | Apache-2.0 | しない（初回にダウンロード） | |
-| Whisper（openai/whisper-*、選んだときだけ） | Apache-2.0 | しない | |
-| Qwen3 などのLLM | 各モデルのライセンス（モデルのページを確認） | しない | Gemma など、モデルごとに条件が違う |
-| AivisSpeech Engine と音声モデル | エンジンは別のアプリ。音声モデルは**各モデルの規約**に従う | しない | 公演・配信で使うときは、話者モデルの利用条件（クレジット表記・商用の可否など）を確かめる |
-| Gaussian-VRM | コードは MIT。**リポジトリ内のサンプルのアバター・素材は研究用途のみ** | しない | 本番のアバターは、自分で撮影・作成したものを使う |
-| BGM（`bgm/`） | 曲ごと（自分で用意する） | しない | 生成AIで作った曲は、そのサービスの利用規約（商用・公開の可否）を確かめる |
-| Python の依存（FastAPI・transformers・PyTorch など） | 各パッケージのライセンス（MIT・BSD・Apache-2.0 など） | しない（`uv sync` で入る） | |
-| Gemini・OpenAI などのクラウドAPI | 各サービスの利用規約 | — | 使うと、会話の内容や声がその接続先に送られる |
+| three.js 0.170.0 | `static/vendor/three.module.min.js` | MIT | ファイル先頭の著作権表示を残し、許諾表示の全文を THIRD_PARTY_NOTICES.md に載せている |
+| webgl-noise（シンプレックスノイズ） | `static/textfx.js` のシェーダー | MIT | 関数の前に出典と著作権表示、全文を THIRD_PARTY_NOTICES.md に載せている |
+| mulberry32（疑似乱数） | `static/avatar/pointbody.js` | パブリックドメイン | 義務はないが出典を記している |
+
+### 同梱していないもの（使う人が各自で入れる・規約を守る）
+
+| もの | ライセンス・規約 | 注意 |
+|---|---|---|
+| kotoba-whisper-v2.0（音声認識） | Apache-2.0 | 初回に Hugging Face からダウンロード |
+| Whisper（openai/whisper-*、選んだときだけ） | Apache-2.0 | 同上 |
+| Qwen3 などのLLM | 各モデルのライセンス | Gemma など、モデルごとに条件が違う。モデルのページを確認 |
+| AivisSpeech Engine と音声モデル | エンジンは別のアプリ。音声モデルは各モデルの規約 | 公演・配信で声を使うときは、話者モデルの利用条件（クレジット表記・商用の可否など）を確かめる |
+| Gaussian-VRM | コードは MIT。リポジトリ内のサンプルのアバター・素材は研究用途のみ | このリポジトリには、Gaussian-VRM のコードも素材も入っていない（背景の点の人形は独自に書いたもので、骨の名前を VRM の仕様にそろえているだけ）。将来組み込むときは、MIT の表示を THIRD_PARTY_NOTICES.md に足し、サンプル素材は使わず、自分で撮影・作成したアバターを使う |
+| BGM（`bgm/`） | 曲ごと | 生成AIで作った曲は、そのサービスの利用規約（商用・公開の可否）を確かめる |
+| Python の依存（FastAPI・transformers・PyTorch など） | 各パッケージのライセンス（MIT・BSD・Apache-2.0 など） | `uv sync` で入る |
+| Gemini・OpenAI などのクラウドAPI | 各サービスの利用規約 | 使うと、会話の内容や声がその接続先に送られる |

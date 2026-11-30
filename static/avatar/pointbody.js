@@ -9,7 +9,7 @@ import { BONE_INDEX as BI, BONE_NAMES } from "./skeleton.js";
 
 const V3 = THREE.Vector3;
 
-// 同じ数なら毎回同じ配置になる乱数（mulberry32）
+// 同じ数なら毎回同じ配置になる乱数（mulberry32：Tommy Ettinger、パブリックドメイン）
 function rng(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
