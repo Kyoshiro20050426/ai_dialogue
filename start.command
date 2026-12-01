@@ -1,9 +1,10 @@
 #!/bin/bash
 # ai_dialogue をダブルクリックで起動する（macOS）
 #   1. uv があるか確かめる（無ければ入れ方を出して終わる）
-#   2. uv sync で依存をそろえる
-#   3. サーバーを起動し、準備ができたらブラウザで http://localhost:8000 を開く
-# 止めるときは、このウィンドウで Ctrl-C。
+#   2. AivisSpeech が入っていれば、裏で起動する
+#   3. uv sync で依存をそろえる
+#   4. サーバーを起動し、準備ができたらブラウザで http://localhost:8000 を開く
+# 止めるときは、このウィンドウで Ctrl-C（または stop.command をダブルクリック）。
 
 cd "$(dirname "$0")" || exit 1
 URL="http://localhost:8000/"
@@ -31,6 +32,15 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "注意：ffmpeg が見つかりません。音声入力を使うには  brew install ffmpeg  で入れてください。"
   echo "（文字入力だけなら、このまま使えます）"
   echo
+fi
+
+# AivisSpeech（音声合成）が入っていて、まだ動いていなければ、裏で起動しておく
+# （起動に少し時間がかかっても、サーバーが10秒ごとに確かめ直すので大丈夫。無ければ macOS の say で話す）
+if ! curl -s -m 1 -o /dev/null http://127.0.0.1:10101/version; then
+  if [ -d "/Applications/AivisSpeech.app" ] || [ -d "$HOME/Applications/AivisSpeech.app" ]; then
+    echo "AivisSpeech を起動します（声の準備に少しかかります）…"
+    open -g -a AivisSpeech
+  fi
 fi
 
 # すでに動いていれば、ブラウザで開くだけにする

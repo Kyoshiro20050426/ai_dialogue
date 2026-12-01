@@ -37,7 +37,17 @@
    - アバター用コンソール：http://localhost:8000/avatar-console （対話画面で `Ctrl+,` でも開く）
 4. クラウドのLLM（Gemini・OpenAI互換・他のサーバーのOllama）を使うときは、コンソールの「外部API」でAPIキーとURLを入れて「保存して接続テスト」を押す。キーは `secrets.json` に保存され、Gitには入りません。
 
-**ダブルクリックで起動**：`start.command` をダブルクリックすると、`uv sync` のあとにサーバーを起動し、ブラウザで http://localhost:8000 を開きます（uv が無いときは、入れ方を表示して終わります）。初回に「開発元を確認できない」と出たら、右クリック →「開く」。止めるときは、開いたターミナルで Ctrl-C。
+### かんたんに起動・停止する
+
+| 操作 | 使うもの |
+|---|---|
+| 起動 | `AI対話を起動.app` か `start.command` をダブルクリック |
+| 停止 | `stop.command` をダブルクリック（または、起動したターミナルで Ctrl-C） |
+
+- 起動すると、次の順に進みます：uv があるか確かめる（無ければ入れ方を出して終わる）→ AivisSpeech が入っていれば裏で起動 → `uv sync` → サーバー起動 → ブラウザで http://localhost:8000 を開く。すでに動いていれば、ブラウザで開くだけです。
+- `AI対話を起動.app` は Dock にドラッグしておくと、クリック1回で起動できます（ai_dialogue のフォルダの中に置いたまま使う）。
+- 初めて開くとき、macOS の確認が出ることがあります。「開く」を選んでください（「開発元を確認できない」と出たら、右クリック →「開く」）。
+- `stop.command` は、8000番で動いているこのサーバーだけを止めます。AivisSpeech は止めません。
 
 ### 人格の設定（persona.json）
 
@@ -218,6 +228,8 @@ static/vendor/   three.js 0.170.0（オフラインでも動くよう手元に�
 persona.example.json  人格の設定の見本（コピーして persona.json にする。persona.json は Git に入らない）
 LICENSE          このリポジトリのライセンス（MIT）
 THIRD_PARTY_NOTICES.md  同梱している第三者のコードの著作権表示と許諾表示
+AI対話を起動.app  Dock に置ける起動用のアプリ（start.command を開くだけ）
+stop.command     ダブルクリックでサーバーを止める
 start.command    ダブルクリックで起動（uv sync → サーバー起動 → ブラウザで開く）
 ```
 
