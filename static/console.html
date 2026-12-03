@@ -117,7 +117,7 @@
           <div><label for="greet_delay_sec">自動のとき、次に声をかけるまで（秒）</label><input id="greet_delay_sec" type="number" min="2" step="1"></div>
         </div>
         <div class="btns"><button id="greet">いま声をかける</button></div>
-        <p class="note">声をかけた一言は往復数にも会話履歴にも入れず、「最初にこう声をかけた」ことだけをLLMに伝えます。ブラウザは、画面を一度クリックするまで音を出せないので、起動直後は一度タップしてください。</p>
+        <p class="note">声をかけた一言は往復数には数えず、会話履歴の先頭にAIの発言として入れます（システムプロンプトは、会話の途中も来場者が替わっても毎回同じ）。ブラウザは、画面を一度クリックするまで音を出せないので、起動直後は一度タップしてください。</p>
         <label for="opening_question">最初のひとこと（声をかけるとき、あいさつのあとにこの意味のことをたずねます）</label>
         <input id="opening_question">
         <p class="note">相手が質問してきたときは、返し方の一覧は使わず、自分なりに答えてから、その話題で相手の体験や知っていることを聞きます。</p>

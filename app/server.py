@@ -60,7 +60,7 @@ class State:
         self.ext_models: dict[str, list[str]] = {}  # 接続テストで取れた外部APIのモデル一覧
         self.busy = False
         self.director = Director()          # 返し方の選択と、会話の締めくくり
-        self.greeting: str | None = None     # AIから最初にかけた言葉（往復数・履歴には入れない）
+        self.greeting: str | None = None     # AIから最初にかけた言葉（往復数には数えない。履歴の先頭にも入れる）
         self.last_activity = time.time()     # 放置でリセットするための最終操作時刻
         self.last_fallback = ""              # 直前に使った「分からない／休ませて」の言葉（続けて同じものを避ける）
         self.audio_owner: WebSocket | None = None  # 音を鳴らす対話画面（反響を防ぐため1つだけ）
@@ -320,12 +320,11 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             directive, closing, note = S.director.plan(text, s, greeted=S.greeting is not None)
             await log("director", f"{S.director.turns}往復目：{note}")
             n = max(0, s.history_turns) * 2
-            system = s.system_prompt
-            if S.greeting:  # 最初に自分から声をかけたことだけを伝える
-                system += f"\n\n（この会話のはじめに、あなたは自分から「{S.greeting}」と声をかけた）"
-            messages = [{"role": "system", "content": system}] if system.strip() else []
+            # システムプロンプトは、会話の途中も来場者が替わっても毎回同じ文字列にする（プロンプトキャッシュが効くように）。
+            # AIから声をかけたときは、そのあいさつが履歴の先頭に assistant の発言として入っている
+            messages = [{"role": "system", "content": s.system_prompt}] if s.system_prompt.strip() else []
             content = user_with(text, directive) if directive else text  # 指示がなければ発言そのまま
-            messages += (S.history[-n:] if n else []) + [{"role": "user", "content": content}]
+            messages += past_messages(n) + [{"role": "user", "content": content}]
 
         chunks: asyncio.Queue = asyncio.Queue()
         llm = S.llm
@@ -424,6 +423,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         if reply and not stop.is_set() and not error:
             if greet:
                 S.greeting = reply
+                S.history = [{"role": "assistant", "content": reply}]  # 声かけは、履歴の先頭にAIの発言として入れる
             else:
                 S.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
             del S.history[: max(0, len(S.history) - 40)]
@@ -450,6 +450,17 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
     finally:
         S.busy = False
         await push_status()
+
+
+def past_messages(n: int) -> list[dict]:
+    """LLMに渡す直近の履歴（n 件まで）。
+    声かけで始まった会話は履歴が assistant から始まる。チャットのテンプレートの中には user から始まらないと
+    受け付けないもの（Gemma など）があるので、そのときは声をかける前の「だれかが目の前に来た」を
+    user として前に置く（声をかけたときにLLMへ渡したのと同じ文）。"""
+    past = S.history[-n:] if n else []
+    if past and past[0]["role"] == "assistant":
+        past = [{"role": "user", "content": GREET_PLACEHOLDER}] + past
+    return past
 
 
 def timing_text(timing: dict, first_reasoning: int | None, stats: llm_mod.StreamStats, total: int) -> str:
