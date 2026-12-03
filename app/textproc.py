@@ -78,6 +78,16 @@ class SentenceSplitter:
 END_TAG_RE = re.compile(r"\[\s*end\s*\]", re.I)  # 会話を締めくくる合図（director.py）
 
 
+def visible_part(raw: str) -> str:
+    """生出力のうち <think>…</think> の外にある部分（閉じていない <think> から先は、まだ推論中とみなして除く）。
+    本文が始まった時刻をログに残すために使う。"""
+    text = THINK_RE.sub("", raw)
+    i = text.find("<think>")
+    if i != -1:
+        text = text[:i]
+    return text.replace("</think>", "")
+
+
 DANGLING_RE = re.compile(r"\[[^\]]{0,30}$")  # 閉じていない「[…」（タグを書きかけて止まったもの）
 
 

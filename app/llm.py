@@ -1,7 +1,8 @@
 """LLMの共通インターフェースと実装（ローカルのtransformers / Gemini API）。
 
-どの実装も stream(messages, settings, stop) で「文字列の断片」を順に返す。
+どの実装も stream(messages, settings, stop, stats) で「本文の文字列の断片」を順に返す。
 messages は [{"role": "system"|"user"|"assistant", "content": str}, ...]。
+推論（考えている部分）は本文として返さず、分かる範囲で stats（StreamStats）に記録する（ログ用）。
 Gemma 4 の音声直接入力などを足すときは、このインターフェースに合わせたクラスを追加する。
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 import gc
 import json
 import threading
+import time
 from typing import Iterator, Protocol
 
 import httpx
@@ -22,10 +24,34 @@ class LLMConnectionError(RuntimeError):
     対話画面では「頭が痛いから少し休ませて」系の言葉で返す。それ以外の失敗は「ちょっと分からないな」系。"""
 
 
+class StreamStats:
+    """1回の生成で、推論（考えている部分）について分かったこと。ログに残すためだけに使う。"""
+
+    def __init__(self) -> None:
+        self.first_reasoning: float | None = None  # 推論の最初の断片が届いた時刻（time.perf_counter）
+        self.reasoning_chars = 0                   # ストリームで届いた推論の文字数
+        self.reasoning_tokens: int | None = None   # 推論に使ったトークン数（APIが教えてくれるときだけ）
+
+    def reasoning(self, text: str) -> None:
+        if not text:
+            return
+        if self.first_reasoning is None:
+            self.first_reasoning = time.perf_counter()
+        self.reasoning_chars += len(text)
+
+
+def _output_limit(s: Settings) -> int:
+    """出力の上限。推論を切れないモデルでは、考えた分も上限から引かれる。
+    上限が返事の分しかないと、考えるだけで使い切って本文が空になるので、推論の分の余裕を足す
+    （返事の長さは、これまでどおりプロンプトの「1〜2文で」などで決める）。"""
+    return s.max_new_tokens + max(0, s.reasoning_margin_tokens)
+
+
 class LLM(Protocol):
     spec: str
 
-    def stream(self, messages: list[dict], s: Settings, stop: threading.Event) -> Iterator[str]: ...
+    def stream(self, messages: list[dict], s: Settings, stop: threading.Event,
+               stats: StreamStats | None = None) -> Iterator[str]: ...
 
     def unload(self) -> None: ...
 
@@ -50,7 +76,9 @@ class LocalHFLLM:
         self._lock = threading.Lock()
         print("[llm] 準備完了")
 
-    def stream(self, messages: list[dict], s: Settings, stop: threading.Event) -> Iterator[str]:
+    def stream(self, messages: list[dict], s: Settings, stop: threading.Event,
+               stats: StreamStats | None = None) -> Iterator[str]:
+        # 推論はオフ（enable_thinking=False）なので、stats に記録することはない
         from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
 
         class _Stop(StoppingCriteria):
@@ -130,7 +158,8 @@ class GeminiLLM:
             opts = [opts[1], opts[2]]
         return opts
 
-    def stream(self, messages: list[dict], s: Settings, stop: threading.Event) -> Iterator[str]:
+    def stream(self, messages: list[dict], s: Settings, stop: threading.Event,
+               stats: StreamStats | None = None) -> Iterator[str]:
         from google.genai import types
 
         system = "\n".join(m["content"] for m in messages if m["role"] == "system") or None
@@ -162,6 +191,10 @@ class GeminiLLM:
                 ):
                     if stop.is_set():
                         return
+                    # 考えた分のトークン数（考えた中身は届かないので、数だけ記録する）
+                    thoughts = getattr(getattr(chunk, "usage_metadata", None), "thoughts_token_count", None)
+                    if stats is not None and isinstance(thoughts, int):
+                        stats.reasoning_tokens = thoughts
                     if chunk.text:
                         yielded = True
                         yield chunk.text
@@ -248,7 +281,8 @@ class OpenAICompatLLM:
         self.model = model
         print(f"[llm] OpenAI互換APIを使用: {model}")
 
-    def stream(self, messages: list[dict], s: Settings, stop: threading.Event) -> Iterator[str]:
+    def stream(self, messages: list[dict], s: Settings, stop: threading.Event,
+               stats: StreamStats | None = None) -> Iterator[str]:
         url = s.openai_base_url.rstrip("/") + "/chat/completions"
         body = {
             "model": self.model,
@@ -256,15 +290,17 @@ class OpenAICompatLLM:
             "stream": True,
             "temperature": s.temperature,
             "top_p": s.top_p,
-            "max_tokens": s.max_new_tokens,
+            "max_tokens": _output_limit(s),
         }
+        if s.reasoning_effort:  # 空なら送らない（受け付けないサーバーもあるため）
+            body["reasoning_effort"] = s.reasoning_effort
         headers = _bearer(secret("openai_api_key"))
         try:
-            yield from self._stream(url, body, headers, stop)
+            yield from self._stream(url, body, headers, stop, stats)
         except httpx.HTTPError as e:
             raise _friendly(e) from e
 
-    def _stream(self, url, body, headers, stop) -> Iterator[str]:
+    def _stream(self, url, body, headers, stop, stats: StreamStats | None = None) -> Iterator[str]:
         with httpx.Client(timeout=STREAM_TIMEOUT) as c:
             with c.stream("POST", url, json=body, headers=headers) as r:
                 if r.status_code >= 400:
@@ -278,15 +314,40 @@ class OpenAICompatLLM:
                     if data == "[DONE]":
                         return
                     try:
-                        delta = json.loads(data)["choices"][0].get("delta", {})
-                    except (ValueError, KeyError, IndexError):
+                        obj = json.loads(data)
+                    except ValueError:
                         continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if stats is not None:
+                        _usage_reasoning(obj.get("usage"), stats)
+                    choices = obj.get("choices") or []
+                    if not choices or not isinstance(choices[0], dict):
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    if stats is not None:
+                        # 推論（llama-server・vLLM などは reasoning_content、OpenRouter などは reasoning）は本文にしない
+                        # （両方に同じ文を入れて送るサーバーもあるので、先に見つかった方だけ数える）
+                        for key in ("reasoning_content", "reasoning"):
+                            if isinstance(delta.get(key), str):
+                                stats.reasoning(delta[key])
+                                break
                     text = delta.get("content")
-                    if text:
+                    if isinstance(text, str) and text:
                         yield text
 
     def unload(self) -> None:
         pass
+
+
+def _usage_reasoning(usage, stats: StreamStats) -> None:
+    """usage に推論のトークン数があれば記録する（OpenAI の completion_tokens_details.reasoning_tokens）"""
+    if not isinstance(usage, dict):
+        return
+    details = usage.get("completion_tokens_details") or {}
+    n = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if isinstance(n, int):
+        stats.reasoning_tokens = n
 
 
 # ---------------------------------------------------------------- Ollama（独自API。think:false で推論を切る）
@@ -297,7 +358,8 @@ class OllamaLLM:
         self.model = model
         print(f"[llm] Ollama を使用: {model}")
 
-    def stream(self, messages: list[dict], s: Settings, stop: threading.Event) -> Iterator[str]:
+    def stream(self, messages: list[dict], s: Settings, stop: threading.Event,
+               stats: StreamStats | None = None) -> Iterator[str]:
         url = s.ollama_base_url.rstrip("/") + "/api/chat"
         body = {
             "model": self.model,
@@ -308,16 +370,17 @@ class OllamaLLM:
                 "temperature": s.temperature,
                 "top_p": s.top_p,
                 "top_k": s.top_k,
-                "num_predict": s.max_new_tokens,
+                # think:false でも推論を切れないモデルがあるので、推論の分の余裕を足す
+                "num_predict": _output_limit(s),
             },
         }
         headers = _bearer(secret("ollama_api_key"))
         try:
-            yield from self._stream(url, body, headers, stop)
+            yield from self._stream(url, body, headers, stop, stats)
         except httpx.HTTPError as e:
             raise _friendly(e) from e
 
-    def _stream(self, url, body, headers, stop) -> Iterator[str]:
+    def _stream(self, url, body, headers, stop, stats: StreamStats | None = None) -> Iterator[str]:
         with httpx.Client(timeout=STREAM_TIMEOUT) as c:
             with c.stream("POST", url, json=body, headers=headers) as r:
                 if r.status_code >= 400:
@@ -333,7 +396,10 @@ class OllamaLLM:
                         continue
                     if obj.get("error"):
                         raise RuntimeError(obj["error"])
-                    text = (obj.get("message") or {}).get("content")
+                    msg = obj.get("message") or {}
+                    if stats is not None and isinstance(msg.get("thinking"), str):
+                        stats.reasoning(msg["thinking"])  # 推論は本文にしない
+                    text = msg.get("content")
                     if text:
                         yield text
                     if obj.get("done"):

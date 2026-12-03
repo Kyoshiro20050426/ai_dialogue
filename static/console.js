@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_tokens", "history_turns",
+                "reasoning_margin_tokens", "reasoning_effort",
                 "tts_engine", "aivis_speed", "say_voice", "text_fluid", "text_settle_ms",
                 "openai_base_url", "ollama_base_url",
                 "soft_end_turns", "max_turns", "idle_reset_sec", "short_reply_chars", "short_reply_count",
@@ -101,7 +102,15 @@ function addLog(e) {
   const meta = [];
   if (e.ms != null) meta.push(`${e.ms} ms`);
   if (e.engine) meta.push(e.engine);
-  if (e.first_token_ms != null) meta.push(`最初のトークン ${e.first_token_ms} ms`);
+  if (e.first_reasoning_ms != null || e.reasoning_tokens) {
+    // 推論型のモデル：推論の始まりと本文の始まりを分けて出す
+    meta.push(`推論の始まり ${e.first_reasoning_ms ?? "-"} ms`);
+    meta.push(`本文の始まり ${e.first_content_ms ?? "なし"}${e.first_content_ms != null ? " ms" : ""}`);
+    const amount = [];
+    if (e.reasoning_chars) amount.push(`${e.reasoning_chars} 文字`);
+    if (e.reasoning_tokens) amount.push(`${e.reasoning_tokens} トークン`);
+    if (amount.length) meta.push(`推論 ${amount.join("・")}`);
+  } else if (e.first_token_ms != null) meta.push(`最初のトークン ${e.first_token_ms} ms`);
   d.innerHTML = `<span class="t"></span><span class="k"></span><span class="x"></span>`;
   d.children[0].textContent = time;
   d.children[1].textContent = e.kind;

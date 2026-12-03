@@ -36,7 +36,7 @@ from .gestures import GestureCues
 from .llm import LLMConnectionError
 from .config import (BGM_DIR, BGM_EXTS, GEMINI_MODEL_CHOICES, LOCAL_MODEL_CHOICES, STATIC_DIR, Settings, gemini_available,
                      masked_secrets, save_secrets)
-from .textproc import END_TAG_RE, THINK_RE, TAG_RE, SentenceSplitter, clean
+from .textproc import END_TAG_RE, THINK_RE, TAG_RE, SentenceSplitter, clean, visible_part
 from .tts import TTS
 
 
@@ -326,10 +326,11 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
 
         chunks: asyncio.Queue = asyncio.Queue()
         llm = S.llm
+        stats = llm_mod.StreamStats()  # 推論（考えている部分）の始まり・量（ログ用）
 
         def produce():
             try:
-                for c in llm.stream(messages, s, stop):
+                for c in llm.stream(messages, s, stop, stats):
                     loop.call_soon_threadsafe(chunks.put_nowait, ("chunk", c))
             except Exception as e:
                 loop.call_soon_threadsafe(chunks.put_nowait, ("error", e))
@@ -340,7 +341,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
 
         # 3) 文ができるたびに読み上げて送る（LLMの生成と並行）
         out_q: asyncio.Queue = asyncio.Queue()
-        timing = {"first_token": None, "first_audio": None, "spoken": 0}
+        timing = {"first_token": None, "first_content": None, "first_audio": None, "spoken": 0}
 
         async def sender():
             idx = 0
@@ -386,6 +387,12 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                 timing["first_token"] = round((time.perf_counter() - t0) * 1000)
             for ev in splitter.feed(val):
                 await out_q.put(ev)
+            if timing["first_content"] is None:
+                # 本文の中に <think>…</think> で推論が書かれるモデルもある（その推論は読み上げない）
+                if stats.first_reasoning is None and "<think>" in splitter.raw:
+                    stats.first_reasoning = time.perf_counter()
+                if visible_part(splitter.raw).strip():
+                    timing["first_content"] = round((time.perf_counter() - t0) * 1000)
         for ev in splitter.flush():
             await out_q.put(ev)
         await out_q.put(None)
@@ -393,7 +400,15 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         await send_task
 
         raw = splitter.raw
-        await log("llm", raw, first_token_ms=timing["first_token"], llm=llm.spec)
+        first_reasoning = (round((stats.first_reasoning - t0) * 1000)
+                           if stats.first_reasoning is not None else None)
+        if first_reasoning is not None and timing["first_token"] is not None:
+            timing["first_token"] = min(timing["first_token"], first_reasoning)
+        elif first_reasoning is not None:
+            timing["first_token"] = first_reasoning
+        await log("llm", raw, first_token_ms=timing["first_token"], first_reasoning_ms=first_reasoning,
+                  first_content_ms=timing["first_content"], reasoning_chars=stats.reasoning_chars,
+                  reasoning_tokens=stats.reasoning_tokens, llm=llm.spec)
         if error:
             kind = "つながらない" if isinstance(error, LLMConnectionError) else "その他"
             await log("error", f"LLM（{kind}）: {error}")
@@ -411,7 +426,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             del S.history[: max(0, len(S.history) - 40)]
 
         total = round((time.perf_counter() - t0) * 1000)
-        await log("timing", f"最初の音まで {timing['first_audio']} ms / 全体 {total} ms",
+        await log("timing", timing_text(timing, first_reasoning, stats, total),
                   first_audio_ms=timing["first_audio"], total_ms=total)
         S.last_activity = time.time()
         if not stop.is_set():
@@ -432,6 +447,24 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
     finally:
         S.busy = False
         await push_status()
+
+
+def timing_text(timing: dict, first_reasoning: int | None, stats: llm_mod.StreamStats, total: int) -> str:
+    """1往復の時間をログ用の1行にする。推論があれば、推論の始まりと本文の始まりを分けて出す"""
+    def ms(v):
+        return "なし" if v is None else f"{v} ms"
+
+    parts = []
+    if first_reasoning is not None or stats.reasoning_tokens:
+        parts.append(f"推論の始まり {ms(first_reasoning)}")
+    parts += [f"本文の始まり {ms(timing['first_content'])}", f"最初の音まで {ms(timing['first_audio'])}",
+              f"全体 {total} ms"]
+    amount = []
+    if stats.reasoning_chars:
+        amount.append(f"{stats.reasoning_chars} 文字")
+    if stats.reasoning_tokens:
+        amount.append(f"{stats.reasoning_tokens} トークン")
+    return " / ".join(parts) + (f"（推論 {'・'.join(amount)}）" if amount else "")
 
 
 async def speak_fallback(kind: str, s: Settings, send_done: bool = False) -> None:

@@ -90,6 +90,17 @@
           <div><label for="max_new_tokens">最大トークン</label><input id="max_new_tokens" type="number" step="10" min="10"></div>
           <div><label for="history_turns">覚える往復数</label><input id="history_turns" type="number" step="1" min="0"></div>
         </div>
+        <div class="row">
+          <div><label for="reasoning_margin_tokens">推論の分の余裕（トークン）</label><input id="reasoning_margin_tokens" type="number" step="128" min="0"></div>
+          <div><label for="reasoning_effort">推論の強さ（OpenAI互換）</label>
+            <select id="reasoning_effort">
+              <option value="">送らない</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select></div>
+        </div>
+        <p class="note">推論を切れないモデル（thinking 型）は、考えた分も出力の上限から引かれます。OpenAI互換・Ollama には「最大トークン＋推論の分の余裕」を上限として送ります（返事の長さはプロンプトで決めます）。推論の中身は読み上げず、ログに「推論の始まり」「本文の始まり」と推論の量だけを残します。</p>
       </section>
 
       <section style="margin-top:16px">

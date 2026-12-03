@@ -128,6 +128,9 @@ class Settings:
     top_k: int = 20
     max_new_tokens: int = 150
     history_turns: int = 6  # 覚えておく往復数
+    # 推論型のモデル（推論を切れないもの）向け：考える分として、出力の上限に足すトークン数（OpenAI互換・Ollama）
+    reasoning_margin_tokens: int = 1024
+    reasoning_effort: str = ""  # OpenAI互換APIに送る推論の強さ（"" なら送らない / low / medium / high）
 
     # 外部LLMの接続先（キーは secrets.json）
     openai_base_url: str = "https://api.openai.com/v1"  # OpenAI互換（LM Studio・vLLM・Ollamaの /v1 なども可）
@@ -186,6 +189,11 @@ class Settings:
     bgm_playlist: list[str] = field(default_factory=lambda: ["ambient1.wav"])  # 再生の並び（ファイル名）
     bgm_meta: dict = field(default_factory=lambda: {"ambient1.wav": {"title": "ambient1", "artist": "stable audio"}})
 
+    # 決まった値しか取らない設定（ほかの値が来たら、変えずに無視する）
+    CHOICES = {
+        "reasoning_effort": ("", "low", "medium", "high"),
+    }
+
     @classmethod
     def load(cls) -> "Settings":
         s = cls()
@@ -236,6 +244,10 @@ class Settings:
                     new = [str(x).strip() for x in new if str(x).strip()]
             except (TypeError, ValueError):
                 continue
+            if f.name in self.CHOICES:
+                new = new.strip()
+                if new not in self.CHOICES[f.name]:
+                    continue
             if new != old:
                 setattr(self, f.name, new)
                 changed.append(f.name)
