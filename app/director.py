@@ -15,7 +15,8 @@ from __future__ import annotations
 import random
 import re
 
-from .config import DEFAULT_STYLES, Settings
+from . import config
+from .config import Settings
 
 CLOSE_DIRECTIVE = (
     "これで会話を終えます。2文で話してください。1文目：相手の言葉に短く応える。"
@@ -157,7 +158,7 @@ class Director:
             hint = s.opening_question.strip() or "何か、わたしに聞いてみたいことはある？"
             return f"今回の返し方：{OPENING_DIRECTIVE.format(hint=hint)}", False, f"最初のひとこと（{hint}）"
         else:
-            styles = [x.strip() for x in s.question_styles if x.strip()] or DEFAULT_STYLES
+            styles = [x.strip() for x in s.question_styles if x.strip()] or config.DEFAULT_STYLES  # 読み直した persona にも追従
             avoid = set(self.recent[-max(0, min(3, len(styles) - 1)):])
             choice = self.rng.choice([x for x in styles if x not in avoid] or styles)
             self.recent.append(choice)

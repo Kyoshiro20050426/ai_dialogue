@@ -10,7 +10,7 @@ const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_token
 // リストの設定（画面では改行や読点で区切った文字列）
 const BOOL_FIELDS = ["turn_directives", "vad_barge_in"];
 const LIST_FIELDS = { question_styles: "\n", end_words: "、", unknown_lines: "\n", rest_lines: "\n",
-                      silence_prompt_lines: "\n", silence_farewell_lines: "\n", banned_words: "\n" };
+                      silence_prompt_lines: "\n", silence_farewell_lines: "\n", banned_words: "\n", gestures: "、" };
 const KEY_FIELDS = { gemini: "gemini_api_key", openai: "openai_api_key", ollama: "ollama_api_key" };
 const LLM_LABEL = { local: "ローカル", gemini: "Gemini", openai: "OpenAI互換", ollama: "Ollama" };
 
@@ -62,6 +62,10 @@ function applyState(m) {
   for (const f of BOOL_FIELDS) $(f).checked = !!s[f];
   for (const [f, sep] of Object.entries(LIST_FIELDS))
     if (document.activeElement !== $(f)) $(f).value = (s[f] ?? []).join(sep);
+  $("llmGestures").textContent = (m.llm_gestures ?? []).join("、") || "なし";
+  $("gestureChoices").textContent = (m.gesture_choices ?? []).join("、");
+  $("persona").textContent = `${m.persona_file ?? "persona.json"} を読み直す`;
+  $("persona").disabled = !m.persona_exists;
   $("text_fluid_v").textContent = Number(s.text_fluid).toFixed(1);
   applyBgm(s, m.bgm_now);
   $("text_settle_ms_v").textContent = `${s.text_settle_ms} ms`;
@@ -294,6 +298,7 @@ document.querySelectorAll("[data-test]").forEach((btn) => {
   };
 });
 $("reset").onclick = () => send({ type: "reset" });
+$("persona").onclick = () => send({ type: "persona" });
 $("greet").onclick = () => send({ type: "greet" });
 $("interrupt").onclick = () => send({ type: "interrupt" });
 $("say").onsubmit = (e) => {

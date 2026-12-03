@@ -49,8 +49,10 @@ GEMINI_MODEL_CHOICES = [
 # 人格と話し方の土台。質問の出し方は毎ターン director.py が「今回の返し方」として足す
 # （会話例を入れると小さいモデルが丸写しするので、例は入れない）
 # ここにあるのは、どんな人格にも使える中立の既定値。作品の人格（システムプロンプト・返し方・代わりの言葉）は、
-# Gitに入れない persona.json に書く（あれば、下の既定値の代わりに使う。persona.example.json を参照）
-PERSONA_PATH = ROOT / "persona.json"
+# Gitに入れない persona.json に書く（あれば、下の既定値の代わりに使う。persona.example.json を参照）。
+# persona.json には、往復数などの設定値も書ける（名前は Settings の項目と同じ。config.json の値がさらに優先）
+PERSONA_PATH = Path(os.environ.get("AI_DIALOGUE_PERSONA") or ROOT / "persona.json")  # 試験用に別の人格も使える
+PERSONA: dict = {}  # persona.json の中身
 
 DEFAULT_SYSTEM_PROMPT = """あなたは、目の前の人と短く言葉を交わす対話AIです。
 
@@ -103,29 +105,38 @@ DEFAULT_SILENCE_FAREWELL_LINES = [
 DEFAULT_BANNED_WORDS: list[str] = []
 
 
-def _load_persona() -> None:
-    """persona.json があれば、人格の既定値をそれに置き換える（コンソールで保存した config.json の値はさらに優先）。"""
-    global DEFAULT_SYSTEM_PROMPT, DEFAULT_STYLES, DEFAULT_UNKNOWN_LINES, DEFAULT_REST_LINES
+# persona.json の一覧のうち、ここで既定値を置き換えるもの（director.py の予備などにも使う）
+_PERSONA_LISTS = (("question_styles", "DEFAULT_STYLES"), ("unknown_lines", "DEFAULT_UNKNOWN_LINES"),
+                  ("rest_lines", "DEFAULT_REST_LINES"), ("silence_prompt_lines", "DEFAULT_SILENCE_PROMPT_LINES"),
+                  ("silence_farewell_lines", "DEFAULT_SILENCE_FAREWELL_LINES"), ("banned_words", "DEFAULT_BANNED_WORDS"))
+
+
+def load_persona() -> dict | None:
+    """persona.json を読み、人格の既定値をそれに置き換える。読んだ中身を返す（無い・読めないときは None）。
+    設定値（往復数など）は、Settings.load() と Settings.apply_persona() が使う。"""
+    global PERSONA, DEFAULT_SYSTEM_PROMPT
     if not PERSONA_PATH.exists():
-        return
+        PERSONA = {}
+        return None
     try:
         data = json.loads(PERSONA_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("中身が { } のまとまりではありません")
     except Exception as e:  # 壊れていても起動はする
-        print(f"[config] persona.json を読めませんでした: {e}")
-        return
+        print(f"[config] {PERSONA_PATH.name} を読めませんでした: {e}")
+        return None
+    PERSONA = data
     if isinstance(data.get("system_prompt"), str) and data["system_prompt"].strip():
         DEFAULT_SYSTEM_PROMPT = data["system_prompt"]
-    for key, name in (("question_styles", "DEFAULT_STYLES"), ("unknown_lines", "DEFAULT_UNKNOWN_LINES"),
-                      ("rest_lines", "DEFAULT_REST_LINES"), ("silence_prompt_lines", "DEFAULT_SILENCE_PROMPT_LINES"),
-                      ("silence_farewell_lines", "DEFAULT_SILENCE_FAREWELL_LINES"),
-                      ("banned_words", "DEFAULT_BANNED_WORDS")):
+    for key, name in _PERSONA_LISTS:
         v = data.get(key)
         if isinstance(v, list) and any(str(x).strip() for x in v):
             globals()[name] = [str(x) for x in v if str(x).strip()]
-    print("[config] persona.json の人格を使います")
+    print(f"[config] {PERSONA_PATH.name} の人格を使います")
+    return data
 
 
-_load_persona()
+load_persona()
 
 DEFAULT_END_WORDS = ["さようなら", "さよなら", "バイバイ", "じゃあね", "またね", "もう行きます", "終わりにします"]
 
@@ -200,7 +211,8 @@ class Settings:
     # 禁止語（AIの返事の文に入っていたら、その文を読み上げずに unknown_lines の言葉に差し替える）
     banned_words: list[str] = field(default_factory=lambda: list(DEFAULT_BANNED_WORDS))
 
-    # 身振りタグ [gesture:名前] として認める名前
+    # LLMに教える身振りの名前（システムプロンプトの {身振りの一覧} に入る。いま使えない名前は入れない）。
+    # [gesture:名前] のタグは、この一覧になくても、手書きの身振りか Mixamo の動きにある名前なら動く
     gestures: list[str] = field(default_factory=lambda: ["idle", "talk", "think", "open_arms"])
 
     # 背景のBGM（bgm/ フォルダの曲を流す。鳴らすのは音の担当の対話画面だけ）
@@ -220,6 +232,7 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         s = cls()
+        s.apply_persona(PERSONA)  # persona.json の設定値（往復数など）。下の config.json の値がさらに優先
         if CONFIG_PATH.exists():
             try:
                 data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -263,7 +276,7 @@ class Settings:
                 elif isinstance(old, list):
                     if isinstance(new, str):  # 文字列なら区切って受け付ける（返し方は改行だけ。文中の「、」で切らない）
                         import re as _re
-                        new = _re.split(r"[\n、,]" if f.name == "end_words" else r"\n", new)
+                        new = _re.split(r"[\n、,]" if f.name in ("end_words", "gestures") else r"\n", new)
                     new = [str(x).strip() for x in new if str(x).strip()]
             except (TypeError, ValueError):
                 continue
@@ -275,6 +288,26 @@ class Settings:
                 setattr(self, f.name, new)
                 changed.append(f.name)
         return changed
+
+    def apply_persona(self, data: dict | None) -> list[str]:
+        """persona.json の値のうち、設定の名前に合うものを反映する。変わった設定の名前を返す。
+        空の一覧と空のシステムプロンプトは使わない（既定のまま）。「_」で始まる項目は説明書きとして読み飛ばす。"""
+        if not data:
+            return []
+        names = {f.name for f in fields(self)}
+        unknown = [k for k in data if k not in names and not str(k).startswith("_")]
+        if unknown:
+            print(f"[config] {PERSONA_PATH.name} の知らない項目（使いません）: {', '.join(unknown)}")
+        values = {}
+        for k, v in data.items():
+            if k not in names:
+                continue
+            if isinstance(v, list) and not any(str(x).strip() for x in v):
+                continue
+            if k == "system_prompt" and not str(v or "").strip():
+                continue
+            values[k] = v
+        return self.update(values)
 
     def save(self) -> None:
         CONFIG_PATH.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding="utf-8")

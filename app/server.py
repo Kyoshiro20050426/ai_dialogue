@@ -34,8 +34,8 @@ from .avatar_config import AVATAR_DEFAULTS, GESTURE_NAMES, AvatarSettings
 from .director import GREET_PLACEHOLDER, Director, strip_directives, user_with
 from .gestures import GestureCues
 from .llm import LLMConnectionError
-from .config import (BGM_DIR, BGM_EXTS, GEMINI_MODEL_CHOICES, LOCAL_MODEL_CHOICES, STATIC_DIR, Settings, gemini_available,
-                     masked_secrets, save_secrets)
+from .config import (BGM_DIR, BGM_EXTS, GEMINI_MODEL_CHOICES, LOCAL_MODEL_CHOICES, PERSONA_PATH, STATIC_DIR, Settings,
+                     gemini_available, load_persona, masked_secrets, save_secrets)
 from .textproc import END_TAG_RE, THINK_RE, TAG_RE, SentenceSplitter, clean, find_banned, visible_part
 from .tts import TTS
 
@@ -74,6 +74,7 @@ class State:
         self.mic_speaking = False                    # 常に聞くモードで、いま話し声を拾っているか
         self.mic_spoke_at = 0.0                      # 最後に話し声を拾っていた時刻
         self.greet_auto = False                      # いまの声かけは「自動で呼びかけ」か（だれもいないかもしれない）
+        self.prompt_checked = ""                     # 置き換え忘れの {…} を確かめ済みのシステムプロンプト
         BGM_DIR.mkdir(exist_ok=True)
         if self.settings.sync_bgm():                 # bgm/ の中身に並びを合わせる
             self.settings.save()
@@ -175,6 +176,44 @@ def avatar_settings_msg() -> dict:
 async def push_status() -> None:
     await _send_all(S.consoles, status())
     await _send_all(S.avatar_consoles, {"type": "avatar_status", "displays": len(S.displays), "busy": S.busy})
+
+
+# ---------------------------------------------------------------- システムプロンプト
+
+GESTURE_LIST_KEY = "{身振りの一覧}"
+PLACEHOLDER_RE = re.compile(r"\{[^{}\s]{1,20}\}")  # 置き換え忘れの {…}
+
+
+def usable_gestures() -> list[str]:
+    """いま使える身振りの名前（手書きの身振り）"""
+    return list(GESTURE_NAMES)
+
+
+def llm_gestures(s: Settings) -> list[str]:
+    """LLMに教える身振りの名前：設定 gestures のうち、いま使えるもの（並びは設定のまま）"""
+    usable = set(usable_gestures())
+    out: list[str] = []
+    for name in s.gestures:
+        if name in usable and name not in out:
+            out.append(name)
+    return out
+
+
+def system_prompt_for(s: Settings) -> str:
+    """LLMに渡すシステムプロンプト。{身振りの一覧} を、LLMに教える身振りの名前で置き換える。
+    設定と身振りが変わらないかぎり毎回同じ文字列になる（来場者が替わっても同じ。プロンプトキャッシュが効くように）"""
+    return s.system_prompt.replace(GESTURE_LIST_KEY, "、".join(llm_gestures(s)) or "なし")
+
+
+async def check_placeholders(prompt: str) -> None:
+    """置き換えていない {…} が残っていたら、プロンプトが変わったときに1回だけ知らせる"""
+    if prompt == S.prompt_checked:
+        return
+    S.prompt_checked = prompt
+    left = sorted(set(PLACEHOLDER_RE.findall(prompt)))
+    if left:
+        await log("error", f"システムプロンプトに、置き換えていない {'、'.join(left)} が残っています"
+                           "（persona.json かコンソールで、実際の言葉に書き換えてください）")
 
 
 async def send_gesture(name: str, why: str) -> None:
@@ -324,10 +363,12 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
 
         # 2) LLM（別スレッドで生成し、断片をキューに流す）
         # 今回の返し方（または締めくくり）を決めて、システムプロンプトに足す
+        prompt = system_prompt_for(s)
+        await check_placeholders(prompt)
         if greet:
             directive, closing = S.director.greeting(s), False
             await log("director", "呼びかけ（往復数に含めない）")
-            messages = [{"role": "system", "content": s.system_prompt},
+            messages = [{"role": "system", "content": prompt},
                         {"role": "user", "content": user_with(GREET_PLACEHOLDER, directive)}]
         else:
             seed_note = S.director.use_seed(s)
@@ -338,7 +379,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             n = max(0, s.history_turns) * 2
             # システムプロンプトは、会話の途中も来場者が替わっても毎回同じ文字列にする（プロンプトキャッシュが効くように）。
             # AIから声をかけたときは、そのあいさつが履歴の先頭に assistant の発言として入っている
-            messages = [{"role": "system", "content": s.system_prompt}] if s.system_prompt.strip() else []
+            messages = [{"role": "system", "content": prompt}] if prompt.strip() else []
             content = user_with(text, directive) if directive else text  # 指示がなければ発言そのまま
             messages += past_messages(n) + [{"role": "user", "content": content}]
 
@@ -830,6 +871,10 @@ async def console_state() -> dict:
         "bgm_now": S.bgm_now,
         "asr_choices": asr_choices(),
         "asr_languages": LANGUAGE_CHOICES,
+        "gesture_choices": usable_gestures(),           # LLMに教えられる身振りの名前
+        "llm_gestures": llm_gestures(S.settings),       # いま {身振りの一覧} に入る名前
+        "persona_file": PERSONA_PATH.name,
+        "persona_exists": PERSONA_PATH.exists(),
     }
 
 
@@ -848,6 +893,22 @@ async def test_api(kind: str) -> None:
     await _send_all(S.consoles, await console_state())
 
 
+async def settings_changed(changed: list[str], old_llm: str) -> None:
+    """設定が変わったあと：画面に知らせ、必要ならモデルを読み直し、コンソールの表示を新しくする"""
+    if changed:
+        await to_displays(display_settings())
+        if any(k.startswith("bgm_") for k in changed):
+            S.settings.sync_bgm()
+            await to_displays(bgm_msg())
+    if "asr_model" in changed:
+        asyncio.create_task(load_asr())
+    if S.settings.llm != old_llm:
+        if S.turn_stop:
+            S.turn_stop.set()
+        asyncio.create_task(load_llm(S.settings.llm))
+    await _send_all(S.consoles, await console_state())
+
+
 @app.websocket("/ws/console")
 async def ws_console(ws: WebSocket):
     await ws.accept()
@@ -863,20 +924,20 @@ async def ws_console(ws: WebSocket):
                 old_llm = S.settings.llm
                 changed = S.settings.update(msg.get("settings", {}))
                 S.settings.save()
-                if changed:
-                    if not set(changed) <= {"text_fluid", "text_settle_ms", "bgm_volume", "bgm_duck", "vad_level_db", "vad_min_db"}:  # スライダーを動かすたびにログが流れないように
-                        await log("system", "設定を変更: " + ", ".join(changed))
-                    await to_displays(display_settings())
-                    if any(k.startswith("bgm_") for k in changed):
-                        S.settings.sync_bgm()
-                        await to_displays(bgm_msg())
-                if "asr_model" in changed:
-                    asyncio.create_task(load_asr())
-                if S.settings.llm != old_llm:
-                    if S.turn_stop:
-                        S.turn_stop.set()
-                    asyncio.create_task(load_llm(S.settings.llm))
-                await _send_all(S.consoles, await console_state())
+                if changed and not set(changed) <= {"text_fluid", "text_settle_ms", "bgm_volume", "bgm_duck", "vad_level_db", "vad_min_db"}:  # スライダーを動かすたびにログが流れないように
+                    await log("system", "設定を変更: " + ", ".join(changed))
+                await settings_changed(changed, old_llm)
+            elif t == "persona":
+                # persona.json を読み直し、書いてある項目で今の設定を上書きする（コンソールで変えた値より優先）
+                old_llm = S.settings.llm
+                data = load_persona()
+                if data is None:
+                    await log("error", f"{PERSONA_PATH.name} が無いか、読めませんでした（persona.example.json などをコピーして作ります）")
+                else:
+                    changed = S.settings.apply_persona(data)
+                    S.settings.save()
+                    await log("system", f"{PERSONA_PATH.name} を読み直した: " + (", ".join(changed) or "変わった設定はありません"))
+                    await settings_changed(changed, old_llm)
             elif t == "reset":
                 S.history.clear()
                 S.director.reset()
