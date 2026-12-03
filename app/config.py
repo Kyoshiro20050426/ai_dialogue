@@ -168,6 +168,8 @@ class Settings:
     question_styles: list[str] = field(default_factory=lambda: list(DEFAULT_STYLES))  # 毎ターン1つ選ぶ「返し方」
     soft_end_turns: int = 5    # この往復数から、LLMが自然に締めくくってよい（[end]）
     max_turns: int = 9         # この往復数で必ず締めくくる（0で無制限）
+    notice_turn: int = 0       # 必ず締めくくる往復の何往復前に「最後にひとつ聞いても」と予告するか（0で使わない、1で直前）
+    random_seed: str = ""      # 返し方の選択・締めくくりの勧めの乱数の種（空なら固定しない）
     idle_reset_sec: int = 90   # この秒数話しかけられなければ、会話をリセット（0で無効）
     short_reply_chars: int = 6  # これ以下の文字数の返事を「短い返事」とみなす
     short_reply_count: int = 2  # 締めくくってよい往復以降、短い返事がこの回数続いたら締めくくる（0で無効）

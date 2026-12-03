@@ -3,7 +3,7 @@ const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_token
                 "reasoning_margin_tokens", "reasoning_effort",
                 "tts_engine", "aivis_speed", "say_voice", "text_fluid", "text_settle_ms",
                 "openai_base_url", "ollama_base_url",
-                "soft_end_turns", "max_turns", "idle_reset_sec", "short_reply_chars", "short_reply_count",
+                "soft_end_turns", "max_turns", "notice_turn", "random_seed", "idle_reset_sec", "short_reply_chars", "short_reply_count",
                 "opening_question", "greet_mode", "greet_delay_sec",
                 "asr_model", "asr_language", "mic_mode", "vad_silence_ms", "vad_min_speech_ms", "vad_max_sec"];
 // リストの設定（画面では改行や読点で区切った文字列）

@@ -314,6 +314,9 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             messages = [{"role": "system", "content": s.system_prompt},
                         {"role": "user", "content": user_with(GREET_PLACEHOLDER, directive)}]
         else:
+            seed_note = S.director.use_seed(s)
+            if seed_note:
+                await log("director", seed_note)
             directive, closing, note = S.director.plan(text, s, greeted=S.greeting is not None)
             await log("director", f"{S.director.turns}往復目：{note}")
             n = max(0, s.history_turns) * 2

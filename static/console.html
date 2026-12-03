@@ -106,7 +106,7 @@
       <section style="margin-top:16px">
         <h2>会話の流れ</h2>
         <label class="check"><input id="turn_directives" type="checkbox"> 毎ターンの指示（返し方・質問への答え方・締めくくりの誘い）を付ける</label>
-        <p class="note">OFFにすると、相手の発言をそのままLLMに渡します（素のAI）。声かけ、別れの言葉、上限での締めくくりは、OFFでも働きます。</p>
+        <p class="note">OFFにすると、相手の発言をそのままLLMに渡します（素のAI）。声かけ、別れの言葉、上限での締めくくりと、その前の予告は、OFFでも働きます。</p>
         <div class="row">
           <div><label for="greet_mode">AIから声をかける</label>
             <select id="greet_mode">
@@ -126,6 +126,7 @@
         <div class="row">
           <div><label for="soft_end_turns">締めくくってよい往復</label><input id="soft_end_turns" type="number" min="0" step="1"></div>
           <div><label for="max_turns">必ず締めくくる往復</label><input id="max_turns" type="number" min="0" step="1"></div>
+          <div><label for="notice_turn">何往復前に「最後に」と予告するか</label><input id="notice_turn" type="number" min="0" step="1"></div>
           <div><label for="idle_reset_sec">放置でリセット（秒）</label><input id="idle_reset_sec" type="number" min="0" step="10"></div>
         </div>
         <div class="row">
@@ -139,6 +140,9 @@
         <label for="end_words">別れの言葉（読点区切り。言われたら締めくくる）</label>
         <input id="end_words">
         <p class="note">「締めくくってよい往復」から先は、AIが自然に終われると判断したとき、または「はい」「そうですね」のような短い返事が続いたときに締めくくります。「必ず締めくくる往復」か別れの言葉で必ず終わります。終わると、表示が奥へ消えて最初の状態に戻ります。0 にするとその仕組みは無効です。</p>
+        <p class="note">予告を 1 にすると、必ず締めくくる往復の1つ前で、確率ではなく必ず「最後にひとつ聞いてもいいですか」と断ってから短い質問をします（その往復では、締めくくりの誘いは付けません）。0 で使いません。</p>
+        <label for="random_seed">乱数の種（返し方の選び方と締めくくりの誘いを、試験のために固定する。空なら固定しない）</label>
+        <input id="random_seed" placeholder="（空＝固定しない）">
       </section>
 
       <section style="margin-top:16px">

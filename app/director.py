@@ -6,6 +6,8 @@
   1. 相手が別れの言葉を言った、または往復数が上限に達した → 必ず締めくくる（質問しない）
   2. 往復数が「締めくくってよい数」を超えた → 自然に終われそうなら、LLM自身が [end] を付けて終える
   3. しばらく話しかけられなかった → サーバーが黙って会話をリセットする（次の来場者のため）
+・予告（notice_turn）：上限の少し前の往復で、必ず「最後にひとつ聞いてもいいですか」と断ってから質問させる
+・乱数（返し方の選択・締めくくりの勧め）は、random_seed で種を固定できる（試験で同じ流れを再現するため）
 """
 
 from __future__ import annotations
@@ -42,6 +44,12 @@ SOFT_END_STAGES = [
     "相手がまだ何かを話している途中なら、[end] を書かずに返してください。",
 ]
 SOFT_END_LABELS = ["控えめ", "ふつう", "積極的"]
+
+# 予告：必ず締めくくる往復の少し前（notice_turn）に、最後の質問だと断ってから聞く
+NOTICE_DIRECTIVE = (
+    "相手の言葉に答えたあと、「最後にひとつ聞いてもいいですか」という意味のことを、いつもの話し方で断ってから、"
+    "短い質問をひとつする。"
+)
 
 END_TAG_RE = re.compile(r"\[\s*end\s*\]", re.I)
 
@@ -86,11 +94,29 @@ class Director:
         self.turns = 0
         self.recent: list[str] = []
         self.short_streak = 0  # 短い返事（「はい」「そうですね」など）が続いた回数
+        self.seed = ""         # いま使っている乱数の種（"" なら固定しない）
+        self.rng = random.Random()
 
     def reset(self) -> None:
         self.turns = 0
         self.recent.clear()
         self.short_streak = 0
+        if self.seed:  # 種を固定しているときは、会話ごとに同じ並びからやり直す（同じ流れを再現できる）
+            self.rng = random.Random(self.seed)
+
+    def use_seed(self, s: Settings) -> str | None:
+        """設定の random_seed に合わせて乱数を用意し直す。種が変わったら、その説明（ログ用）を返す。"""
+        seed = s.random_seed.strip()
+        if seed == self.seed:
+            return None
+        self.seed = seed
+        self.rng = random.Random(seed) if seed else random.Random()
+        return f"乱数の種を固定（{seed}）" if seed else "乱数の種の固定をやめた"
+
+    def notice_due(self, s: Settings) -> bool:
+        """この往復が「予告」の往復か（必ず締めくくる往復の notice_turn 往復前）。"""
+        return (s.notice_turn > 0 and s.max_turns > 0
+                and self.turns == s.max_turns - s.notice_turn and self.turns >= 1)
 
     def greeting(self, s: Settings) -> str:
         """AIから声をかけるときの指示（往復数は増やさない）。"""
@@ -113,8 +139,16 @@ class Director:
                 return CLOSE_DIRECTIVE, True, f"締めくくり（{why}）"
             return LEAVE_DIRECTIVE, True, f"締めくくり（{self.turns}往復目・上限：そろそろ行かないと）"
 
+        if self.notice_due(s):
+            # 予告の往復：確率ではなく必ず、最後の質問だと断らせる（締めくくりを勧める指示は付けない）
+            directive = f"今回の返し方：{NOTICE_DIRECTIVE}"
+            if s.turn_directives:
+                directive += "\n" + COMMON_RULE
+            left = s.max_turns - self.turns
+            return directive, False, f"予告（あと{left}往復で締めくくる：最後にひとつ聞く）"
+
         if not s.turn_directives:
-            # 素のまま：返し方・質問への答え方・締めくくりの誘いを付けない（別れの言葉や上限での締めくくりは上で効く）
+            # 素のまま：返し方・質問への答え方・締めくくりの誘いを付けない（別れの言葉や上限での締めくくり・予告は上で効く）
             return "", False, "指示なし（素のまま）"
         if is_question(user_text):
             # 相手からの質問には、まず答える（最初の一言が質問でも同じ）
@@ -125,7 +159,7 @@ class Director:
         else:
             styles = [x.strip() for x in s.question_styles if x.strip()] or DEFAULT_STYLES
             avoid = set(self.recent[-max(0, min(3, len(styles) - 1)):])
-            choice = random.choice([x for x in styles if x not in avoid] or styles)
+            choice = self.rng.choice([x for x in styles if x not in avoid] or styles)
             self.recent.append(choice)
             directive, note = f"今回の返し方：{choice}", choice
         directive += "\n" + COMMON_RULE
@@ -143,7 +177,7 @@ class Director:
             return None
         end = s.max_turns if s.max_turns > s.soft_end_turns else s.soft_end_turns + 20
         r = min(1.0, (self.turns - s.soft_end_turns) / max(1, end - s.soft_end_turns))
-        if random.random() > 0.3 + 0.7 * r:
+        if self.rng.random() > 0.3 + 0.7 * r:
             return None
         return min(2, int(r * 3))
 
