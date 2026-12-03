@@ -1,5 +1,5 @@
 #!/bin/bash
-# ai_dialogue をダブルクリックで起動する（macOS）
+# ai_dialogue をダブルクリックで起動する（macOS。Linux では ./start.command で使える。Windows は start.bat）
 #   1. uv があるか確かめる（無ければ入れ方を出して終わる）
 #   2. AivisSpeech が入っていれば、裏で起動する
 #   3. uv sync で依存をそろえる
@@ -8,6 +8,9 @@
 
 cd "$(dirname "$0")" || exit 1
 URL="http://localhost:8000/"
+
+# ブラウザで開くコマンド（macOS は open、Linux は xdg-open）
+if [ "$(uname)" = "Darwin" ]; then OPEN=open; else OPEN=xdg-open; fi
 
 # ダブルクリックで開くと、シェルの設定（PATH）が読まれないことがあるので、uv のよくある置き場所も足す
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -29,14 +32,14 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "注意：ffmpeg が見つかりません。音声入力を使うには  brew install ffmpeg  で入れてください。"
+  echo "注意：ffmpeg が見つかりません。音声入力を使うには入れてください（macOS：brew install ffmpeg ／ Linux：sudo apt install ffmpeg など）。"
   echo "（文字入力だけなら、このまま使えます）"
   echo
 fi
 
 # AivisSpeech（音声合成）が入っていて、まだ動いていなければ、裏で起動しておく
 # （起動に少し時間がかかっても、サーバーが10秒ごとに確かめ直すので大丈夫。無ければ macOS の say で話す）
-if ! curl -s -m 1 -o /dev/null http://127.0.0.1:10101/version; then
+if [ "$(uname)" = "Darwin" ] && ! curl -s -m 1 -o /dev/null http://127.0.0.1:10101/version; then
   if [ -d "/Applications/AivisSpeech.app" ] || [ -d "$HOME/Applications/AivisSpeech.app" ]; then
     echo "AivisSpeech を起動します（声の準備に少しかかります）…"
     open -g -a AivisSpeech
@@ -44,9 +47,9 @@ if ! curl -s -m 1 -o /dev/null http://127.0.0.1:10101/version; then
 fi
 
 # すでに動いていれば、ブラウザで開くだけにする
-if lsof -nP -iTCP:8000 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "8000番はもう使われています（サーバーが動いているようです）。ブラウザで開きます。"
-  open "$URL"
+if curl -s -m 1 -o /dev/null "$URL"; then
+  echo "8000番でもう動いています。ブラウザで開きます。"
+  $OPEN "$URL"
   pause_and_exit 0
 fi
 
@@ -60,7 +63,7 @@ fi
 (
   for _ in $(seq 1 240); do
     if curl -s -o /dev/null "$URL"; then
-      open "$URL"
+      $OPEN "$URL" >/dev/null 2>&1
       exit 0
     fi
     sleep 0.5

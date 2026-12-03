@@ -39,10 +39,13 @@ class LocalHFLLM:
 
         self.spec = f"local:{model_id}"
         self.model_id = model_id
-        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
-        print(f"[llm] 読み込み中: {model_id} ({self.device})")
+        from . import device
+
+        self.device = device.pick()  # NVIDIA（CUDA）→ Apple Silicon（MPS）→ CPU
+        dt = device.dtype(self.device, "llm")
+        print(f"[llm] 読み込み中: {model_id} ({self.device}, {str(dt).removeprefix('torch.')})")
         self.tok = AutoTokenizer.from_pretrained(model_id)
-        self.model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16).to(self.device)
+        self.model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dt).to(self.device)
         self.model.eval()
         self._lock = threading.Lock()
         print("[llm] 準備完了")
@@ -92,12 +95,11 @@ class LocalHFLLM:
                 raise err[0]
 
     def unload(self) -> None:
-        import torch
+        from . import device
 
         del self.model
         gc.collect()
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()
+        device.empty_cache()
 
 
 # ---------------------------------------------------------------- クラウド（Gemini API）

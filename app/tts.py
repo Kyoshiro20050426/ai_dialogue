@@ -1,9 +1,17 @@
-"""音声合成。AivisSpeech Engine（ローカルHTTP）を優先し、動いていなければ macOS の say を使う。"""
+"""音声合成。AivisSpeech Engine（ローカルHTTP）を優先し、動いていなければ OS の音声を使う。
+
+OS の音声（設定の値は、以前からの互換で "say"）：
+  macOS   ： say（声は say_voice。既定 Kyoko）
+  Windows ： Windows の音声合成（SAPI。PowerShell から呼ぶ。日本語の声があれば日本語の声）
+  Linux   ： espeak-ng（または espeak）。入っていなければ、AivisSpeech を使う必要がある
+"""
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -58,15 +66,41 @@ class TTS:
         r.raise_for_status()
         return r.content
 
-    # ------------------------------------------------ macOS say
+    # ------------------------------------------------ OS の音声（AivisSpeech が無いときの予備）
+    @staticmethod
+    def system_voice_name() -> str:
+        if sys.platform == "darwin":
+            return "say"
+        if sys.platform == "win32":
+            return "sapi"
+        return "espeak"
+
     def _say(self, text: str, s: Settings) -> bytes:
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:
-            subprocess.run(
-                ["say", "-v", s.say_voice, "--file-format=WAVE", "--data-format=LEI16@24000", "-o", path, text],
-                check=True, capture_output=True,
-            )
+            if sys.platform == "darwin":
+                cmd = ["say", "-v", s.say_voice, "--file-format=WAVE", "--data-format=LEI16@24000", "-o", path, text]
+                subprocess.run(cmd, check=True, capture_output=True)
+            elif sys.platform == "win32":
+                # 文やファイル名は環境変数で渡す（コマンドの文字列に混ぜないので、記号が入っても安全）
+                script = (
+                    "Add-Type -AssemblyName System.Speech;"
+                    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+                    "$v = $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo };"
+                    "$pick = $v | Where-Object { $_.Name -like ('*' + $env:AID_VOICE + '*') } | Select-Object -First 1;"
+                    "if (-not $pick) { $pick = $v | Where-Object { $_.Culture.Name -eq 'ja-JP' } | Select-Object -First 1 };"
+                    "if ($pick) { $s.SelectVoice($pick.Name) };"
+                    "$s.SetOutputToWaveFile($env:AID_WAV); $s.Speak($env:AID_TEXT); $s.Dispose()"
+                )
+                env = {**os.environ, "AID_TEXT": text, "AID_WAV": path, "AID_VOICE": s.say_voice or "-"}
+                subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                               check=True, capture_output=True, env=env)
+            else:
+                exe = shutil.which("espeak-ng") or shutil.which("espeak")
+                if not exe:
+                    raise RuntimeError("OS の音声がありません。espeak-ng を入れるか、AivisSpeech を起動してください")
+                subprocess.run([exe, "-v", "ja", "-w", path, text], check=True, capture_output=True)
             with open(path, "rb") as f:
                 return f.read()
         finally:
@@ -75,10 +109,10 @@ class TTS:
     # ------------------------------------------------
     def engine(self, s: Settings) -> str:
         if s.tts_engine == "say":
-            return "say"
+            return self.system_voice_name()
         if s.tts_engine == "aivis":
             return "aivis"
-        return "aivis" if self.aivis_alive(s) else "say"
+        return "aivis" if self.aivis_alive(s) else self.system_voice_name()
 
     def synth(self, text: str, s: Settings) -> tuple[bytes, str]:
         eng = self.engine(s)
@@ -86,7 +120,7 @@ class TTS:
             try:
                 return self._aivis(text, s), "aivis"
             except Exception as e:
-                print(f"[tts] AivisSpeechで失敗、sayに切り替え: {e}")
+                print(f"[tts] AivisSpeechで失敗、OSの音声に切り替え: {e}")
                 self._aivis_ok = False
                 self._aivis_checked = time.time()
-        return self._say(text, s), "say"
+        return self._say(text, s), self.system_voice_name()

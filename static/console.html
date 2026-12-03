@@ -198,15 +198,15 @@
         <div class="row">
           <div><label for="tts_engine">エンジン</label>
             <select id="tts_engine">
-              <option value="auto">自動（AivisSpeech → say）</option>
+              <option value="auto">自動（AivisSpeech → OSの音声）</option>
               <option value="aivis">AivisSpeech</option>
-              <option value="say">macOS say</option>
+              <option value="say">OSの音声（Mac: say / Windows: 標準の音声 / Linux: espeak-ng）</option>
             </select></div>
           <div><label for="aivis_speed">話速（Aivis）</label><input id="aivis_speed" type="number" step="0.05" min="0.5" max="2"></div>
         </div>
         <label for="aivis_speaker">話者（AivisSpeech）</label>
         <select id="aivis_speaker"></select>
-        <label for="say_voice">sayの声</label>
+        <label for="say_voice">OSの音声の声（Mac: Kyoko など / Windows: Haruka など、名前の一部）</label>
         <input id="say_voice" placeholder="Kyoko">
       </section>
 

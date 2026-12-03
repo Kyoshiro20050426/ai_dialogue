@@ -16,3 +16,13 @@ dependencies = [
     "transformers>=5.24.1",
     "uvicorn[standard]>=0.54.0",
 ]
+
+# Windows で NVIDIA の GPU（CUDA）を使うための PyTorch（PyPI の Windows 版は CPU だけ）。
+# macOS と Linux は、これまでどおり PyPI のもの（Linux 版は CUDA 対応）を使う。
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]

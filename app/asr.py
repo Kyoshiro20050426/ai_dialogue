@@ -1,7 +1,7 @@
 """音声認識。ブラウザから届いた録音（webm・wav等）を ffmpeg で 16kHz モノラルに変換して文字起こしする。
 
 エンジンは「種類:モデル」で指定する（コンソールの「音声認識」で切り替え）。
-  local:<Hugging Face のモデル>   このMacで動かす Whisper 系（transformers・MPS）
+  local:<Hugging Face のモデル>   このパソコンで動かす Whisper 系（transformers。NVIDIA の GPU・Apple Silicon・CPU）
       kotoba-tech/kotoba-whisper-v2.0  日本語専用・速い（既定）
       openai/whisper-large-v3-turbo    多言語（約100言語）。初回に約1.6GBダウンロード
       openai/whisper-small             多言語・小さい。初回に約1GBダウンロード
@@ -73,9 +73,12 @@ class LocalASR:
         self.spec = f"local:{model_id}"
         self.model_id = model_id
         self._lock = threading.Lock()
-        dev = "mps" if torch.backends.mps.is_available() else "cpu"
-        print(f"[asr] 読み込み中: {model_id} ({dev})")
-        self.pipe = pipeline("automatic-speech-recognition", model=model_id, dtype=torch.float16, device=dev)
+        from . import device
+
+        dev = device.pick()  # NVIDIA（CUDA）→ Apple Silicon（MPS）→ CPU
+        dt = device.dtype(dev, "asr")
+        print(f"[asr] 読み込み中: {model_id} ({dev}, {str(dt).removeprefix('torch.')})")
+        self.pipe = pipeline("automatic-speech-recognition", model=model_id, dtype=dt, device=dev)
         print("[asr] 準備完了")
 
     def transcribe(self, audio: np.ndarray, s: Settings) -> str:
@@ -93,12 +96,11 @@ class LocalASR:
     def unload(self) -> None:
         import gc
 
-        import torch
+        from . import device
 
         del self.pipe
         gc.collect()
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()
+        device.empty_cache()
 
 
 class GeminiASR:

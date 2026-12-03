@@ -116,10 +116,9 @@ async def log(kind: str, text: str, **extra) -> None:
 def status() -> dict:
     mem = {"rss_gb": round(psutil.Process().memory_info().rss / 1e9, 2)}
     try:
-        import torch
+        from . import device
 
-        if torch.backends.mps.is_available():
-            mem["mps_gb"] = round(torch.mps.driver_allocated_memory() / 1e9, 2)
+        mem.update(device.memory_gb())  # GPU（CUDA か MPS）のメモリ
     except Exception:
         pass
     vm = psutil.virtual_memory()

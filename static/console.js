@@ -87,7 +87,7 @@ function applyStatus(m) {
   $("sAsr").textContent = m.asr_status === "準備完了" && m.asr ? m.asr.replace(/^local:/, "").replace(/^.*\//, "") : m.asr_status;
   $("sTts").textContent = m.tts_engine;
   const mem = m.memory;
-  $("sMem").textContent = `プロセス ${mem.rss_gb} GB` + (mem.mps_gb != null ? ` / GPU ${mem.mps_gb} GB` : "") + ` / 全体 ${mem.system_used_pct}%`;
+  $("sMem").textContent = `プロセス ${mem.rss_gb} GB` + (mem.gpu_gb != null ? ` / GPU ${mem.gpu_gb} GB` : "") + ` / 全体 ${mem.system_used_pct}%`;
   $("sDisp").textContent = `${m.displays} 枚`;
   $("busy").textContent += `・${m.turns ?? 0}往復目` + (m.greeted && !m.turns ? "（声かけ済み・質問待ち）" : "");
 }

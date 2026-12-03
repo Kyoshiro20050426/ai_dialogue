@@ -1,0 +1,4 @@
+# Windows のバッチファイルは CRLF のまま取り出す（LF だと cmd が誤動作することがある）
+*.bat text eol=crlf
+# シェルスクリプトは LF
+*.command text eol=lf

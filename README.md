@@ -15,10 +15,10 @@
 
 | もの | 入れ方 | 備考 |
 |---|---|---|
-| macOS（Apple Silicon） | — | GPU（MPS）でモデルを動かす前提。メモリは16GB以上を推奨 |
-| uv | `curl -LsSf https://astral.sh/uv/install.sh \| sh` か `brew install uv` | Python 3.12 と依存は uv が用意する |
-| ffmpeg | `brew install ffmpeg` | 録音した声の変換に使う |
-| AivisSpeech Engine | [AivisSpeech](https://aivis-project.com/) を入れて起動しておく | 任意。無ければ macOS の `say`（Kyoko）で話す |
+| パソコン | Apple Silicon の Mac（おすすめ・動作確認済み）／ NVIDIA の GPU がある Windows・Linux | 下の「Mac以外で動かす」も参照。メモリは16GB以上を推奨 |
+| uv | Mac・Linux：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（Mac は `brew install uv` も可）／ Windows：`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` | Python 3.12 と依存は uv が用意する |
+| ffmpeg | Mac：`brew install ffmpeg` ／ Windows：`winget install Gyan.FFmpeg` ／ Linux：`sudo apt install ffmpeg` など | 録音した声の変換に使う |
+| AivisSpeech Engine | [AivisSpeech](https://aivis-project.com/) を入れて起動しておく | 任意。無ければ OS の音声で話す（Mac：`say`、Windows：標準の音声、Linux：`espeak-ng`） |
 
 ### 手順
 
@@ -78,6 +78,23 @@ BGMの曲はリポジトリに含めていません。`bgm/` フォルダ（無�
 ### Dockerを使わない理由
 
 MacのDockerの中からは Apple Silicon の GPU（MPS）を使えず、音声認識やLLMがCPUだけで動いて遅くなるため、uv でMacの上に直接環境を作ります。
+
+### Mac以外で動かす（Windows / Linux）
+
+音声認識とローカルのLLMは、使えるGPUを自動で選びます：**NVIDIA の GPU（CUDA）→ Apple Silicon（MPS・Metal）→ CPU**（`app/device.py`）。環境変数 `AI_DIALOGUE_DEVICE=cuda` / `mps` / `cpu` で固定もできます。
+
+| 環境 | 動き | 起動・停止 |
+|---|---|---|
+| Apple Silicon の Mac | GPU（MPS）。動作確認済み | `AI対話を起動.app` か `start.command` ／ `stop.command` |
+| Windows + NVIDIA の GPU | GPU（CUDA）。`uv sync` で CUDA 版の PyTorch（cu132）が入る | `start.bat` ／ `stop.bat`（ダブルクリック） |
+| Linux + NVIDIA の GPU | GPU（CUDA）。PyPI の PyTorch が CUDA 版 | `./start.command` ／ `./stop.command` |
+| GPU のないパソコン | CPU。動くが遅い（短い発言の文字起こしに数秒）。クラウドのLLM・音声認識を使うと軽くなる | 上と同じ |
+| Intel の Mac | 使えない（新しい PyTorch が Intel の Mac 向けに配布されていないため） | — |
+
+- NVIDIA の GPU を使うには、新しめのドライバー（CUDA 13.2 に対応するもの）が必要です。
+- 声：AivisSpeech は Windows 版もあります。無いときは OS の音声で話します。Linux は `espeak-ng` を入れておいてください（日本語の発音は簡素です）。
+- 画面（文字のシェーダー・点のアバター）は、WebGL2 が使えるブラウザなら、どのパソコンでも動きます。
+- Windows・Linux での動作は、まだ実機で確かめていません。うまく動かないときは、Issue で教えてください。
 
 ## 安全のための注意
 
@@ -212,7 +229,7 @@ uv run python -m app.server --llm local:Qwen/Qwen3-1.7B
 
 ```
 app/config.py    設定（config.json に保存）
-app/asr.py       音声認識（kotoba-whisper、MPS）
+app/asr.py       音声認識（kotoba-whisper ほか。ローカル・Gemini・OpenAI互換）
 app/llm.py       LLM（ローカル transformers／Gemini）。Gemma 4 などはここにクラスを足す
 app/textproc.py  ストリームを文と身振りタグに分ける
 app/tts.py       音声合成（AivisSpeech → say）
@@ -228,9 +245,11 @@ static/vendor/   three.js 0.170.0（オフラインでも動くよう手元に�
 persona.example.json  人格の設定の見本（コピーして persona.json にする。persona.json は Git に入らない）
 LICENSE          このリポジトリのライセンス（MIT）
 THIRD_PARTY_NOTICES.md  同梱している第三者のコードの著作権表示と許諾表示
-AI対話を起動.app  Dock に置ける起動用のアプリ（start.command を開くだけ）
-stop.command     ダブルクリックでサーバーを止める
-start.command    ダブルクリックで起動（uv sync → サーバー起動 → ブラウザで開く）
+AI対話を起動.app  Dock に置ける起動用のアプリ（start.command を開くだけ。macOS）
+start.command    ダブルクリックで起動（uv sync → サーバー起動 → ブラウザで開く。macOS・Linux）
+stop.command     ダブルクリックでサーバーを止める（macOS・Linux）
+start.bat / stop.bat  Windows 用の起動・停止
+app/device.py    使う装置（CUDA・MPS・CPU）と数値の精度を選ぶ
 ```
 
 ## ライセンス
