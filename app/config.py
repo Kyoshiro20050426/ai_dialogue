@@ -99,6 +99,8 @@ DEFAULT_SILENCE_FAREWELL_LINES = [
     "……行ってしまったかな。話してくれて、ありがとう。",
     "また、いつでも話しかけてね。",
 ]
+# 禁止語：AIの返事の文にこれが入っていたら、その文は読み上げず、unknown_lines の言葉に差し替える
+DEFAULT_BANNED_WORDS: list[str] = []
 
 
 def _load_persona() -> None:
@@ -115,7 +117,8 @@ def _load_persona() -> None:
         DEFAULT_SYSTEM_PROMPT = data["system_prompt"]
     for key, name in (("question_styles", "DEFAULT_STYLES"), ("unknown_lines", "DEFAULT_UNKNOWN_LINES"),
                       ("rest_lines", "DEFAULT_REST_LINES"), ("silence_prompt_lines", "DEFAULT_SILENCE_PROMPT_LINES"),
-                      ("silence_farewell_lines", "DEFAULT_SILENCE_FAREWELL_LINES")):
+                      ("silence_farewell_lines", "DEFAULT_SILENCE_FAREWELL_LINES"),
+                      ("banned_words", "DEFAULT_BANNED_WORDS")):
         v = data.get(key)
         if isinstance(v, list) and any(str(x).strip() for x in v):
             globals()[name] = [str(x) for x in v if str(x).strip()]
@@ -194,6 +197,8 @@ class Settings:
     rest_lines: list[str] = field(default_factory=lambda: list(DEFAULT_REST_LINES))        # サーバーにつながらないとき
     silence_prompt_lines: list[str] = field(default_factory=lambda: list(DEFAULT_SILENCE_PROMPT_LINES))      # 無言：聞き直す
     silence_farewell_lines: list[str] = field(default_factory=lambda: list(DEFAULT_SILENCE_FAREWELL_LINES))  # 無言：お別れ
+    # 禁止語（AIの返事の文に入っていたら、その文を読み上げずに unknown_lines の言葉に差し替える）
+    banned_words: list[str] = field(default_factory=lambda: list(DEFAULT_BANNED_WORDS))
 
     # 身振りタグ [gesture:名前] として認める名前
     gestures: list[str] = field(default_factory=lambda: ["idle", "talk", "think", "open_arms"])

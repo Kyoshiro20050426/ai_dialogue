@@ -7,6 +7,7 @@ AIらしい不自然さを残すため、言い回しや語順は一切直さな
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Iterator
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.S)
@@ -97,3 +98,22 @@ def clean(text: str) -> str:
     text = MD_RE.sub("", text)
     text = EMOJI_RE.sub("", text)
     return text.strip()
+
+
+# ---------------------------------------------------------------- 禁止語のフィルター（読み上げる前に照らし合わせる）
+
+def _fold(text: str) -> str:
+    """照合用に、全角と半角・大文字と小文字・カタカナとひらがなの違いと、空白を無視した形にする"""
+    t = unicodedata.normalize("NFKC", text).lower()
+    t = "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in t)
+    return re.sub(r"\s+", "", t)
+
+
+def find_banned(text: str, words: list[str]) -> str | None:
+    """文に禁止語が入っていれば、その語を返す（無ければ None）"""
+    folded = _fold(text)
+    for w in words:
+        fw = _fold(w)
+        if fw and fw in folded:
+            return w
+    return None

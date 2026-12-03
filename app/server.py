@@ -31,12 +31,12 @@ from fastapi.staticfiles import StaticFiles
 from . import llm as llm_mod
 from .asr import LANGUAGE_CHOICES, LOCAL_ASR_CHOICES, OPENAI_ASR_CHOICES
 from .avatar_config import AVATAR_DEFAULTS, GESTURE_NAMES, AvatarSettings
-from .director import GREET_PLACEHOLDER, Director, user_with
+from .director import GREET_PLACEHOLDER, Director, strip_directives, user_with
 from .gestures import GestureCues
 from .llm import LLMConnectionError
 from .config import (BGM_DIR, BGM_EXTS, GEMINI_MODEL_CHOICES, LOCAL_MODEL_CHOICES, STATIC_DIR, Settings, gemini_available,
                      masked_secrets, save_secrets)
-from .textproc import END_TAG_RE, THINK_RE, TAG_RE, SentenceSplitter, clean, visible_part
+from .textproc import END_TAG_RE, THINK_RE, TAG_RE, SentenceSplitter, clean, find_banned, visible_part
 from .tts import TTS
 
 
@@ -302,6 +302,14 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         if not greet:
             clear_silence()  # 話しかけられた（聞き取れなかったときは、黙っていたのと同じに扱う）
             await to_displays({"type": "user_text", "text": text})
+            # 発言に「（この返事の指示：…）」と同じ書き方が混ざっていたら、LLMに渡す前に取り除く
+            said = strip_directives(text)
+            if said != text:
+                await log("director", f"発言から指示の書き方を取り除いた：{text!r} → {said!r}")
+                text = said  # LLMに渡すのも、履歴に残すのも、取り除いたもの
+                if not text:
+                    await speak_fallback("unknown", s, send_done=True)
+                    return
         # 読み込み中（起動直後やモデル切り替え中）なら少し待つ
         for _ in range(600):
             if S.llm is not None or "読み込み中" not in S.llm_status:
@@ -353,6 +361,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         out_q: asyncio.Queue = asyncio.Queue()
         timing = {"first_token": None, "first_content": None, "first_audio": None, "spoken": 0}
         spoken: list[str] = []  # 実際に読み上げた文
+        filtered = {"n": 0}     # 禁止語のフィルターに引っかかった文の数
 
         async def sender():
             idx = 0
@@ -365,6 +374,16 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                     S.cues.mark_used()
                     await send_gesture(val, "LLMのタグ")
                     continue
+                # 禁止語のフィルター：引っかかった文は読み上げず、「分からない」系の言葉に差し替える
+                # （同じ返事の2つ目からは、差し替えの言葉を重ねず、読み上げないだけにする）
+                hit = find_banned(val, s.banned_words)
+                if hit:
+                    filtered["n"] += 1
+                    line = choose_line("unknown", s) if filtered["n"] == 1 else None
+                    await log("filter", f"フィルターで差し替え（禁止語「{hit}」）：{val} → {line or '（読み上げない）'}")
+                    if not line:
+                        continue
+                    val = line
                 # きっかけ（声かけ・問いかけ・お礼）があれば、この文の直前に身振りを送る
                 # （音声を作り終えてから送る：先に送ると、声より早く身振りが始まってしまう）
                 cue = S.cues.for_sentence(val, idx, greet, S.avatar)
@@ -432,6 +451,8 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
 
         # 履歴には読み上げたのと同じ（タグ・thinkを除いた）文字列を残す
         reply = clean(TAG_RE.sub("", THINK_RE.sub("", raw)))
+        if filtered["n"]:
+            reply = "".join(spoken)  # フィルターで差し替えたときは、実際に話したものだけを残す
         if reply and not stop.is_set() and not error:
             if greet:
                 S.greeting = reply
@@ -506,20 +527,28 @@ FIXED_LINES = {
 }
 
 
+def choose_line(kind: str, s: Settings) -> str | None:
+    """決まった言葉を一覧からランダムに1つ選ぶ（直前に使ったものは避ける）。一覧が空なら None"""
+    import random
+
+    lines = [x for x in getattr(s, FIXED_LINES[kind][0]) if x.strip()]
+    if not lines:
+        return None
+    text = random.choice([x for x in lines if x != S.last_fallback] or lines)
+    S.last_fallback = text
+    return text
+
+
 async def speak_fallback(kind: str, s: Settings, send_done: bool = False) -> str | None:
     """LLMを通さず、決まった言葉を一覧からランダムに選んで話す（直前と同じものは避ける）。話した文を返す。
     kind: "unknown"＝ちょっと分からないな系 / "rest"＝頭が痛いから少し休ませて系
           "silence_prompt"＝無言のときの聞き直し / "silence_farewell"＝無言のときのお別れ"""
-    import random
-
-    key, label = FIXED_LINES[kind]
-    lines = [x for x in getattr(s, key) if x.strip()]
-    if not lines:
+    label = FIXED_LINES[kind][1]
+    text = choose_line(kind, s)
+    if not text:
         if send_done:
             await to_displays({"type": "done"})
         return None
-    text = random.choice([x for x in lines if x != S.last_fallback] or lines)
-    S.last_fallback = text
     loop = asyncio.get_running_loop()
     try:
         wav, eng = await loop.run_in_executor(S.tts_pool, S.tts.synth, text, s)

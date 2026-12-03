@@ -10,7 +10,7 @@ const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_token
 // リストの設定（画面では改行や読点で区切った文字列）
 const BOOL_FIELDS = ["turn_directives", "vad_barge_in"];
 const LIST_FIELDS = { question_styles: "\n", end_words: "、", unknown_lines: "\n", rest_lines: "\n",
-                      silence_prompt_lines: "\n", silence_farewell_lines: "\n" };
+                      silence_prompt_lines: "\n", silence_farewell_lines: "\n", banned_words: "\n" };
 const KEY_FIELDS = { gemini: "gemini_api_key", openai: "openai_api_key", ollama: "ollama_api_key" };
 const LLM_LABEL = { local: "ローカル", gemini: "Gemini", openai: "OpenAI互換", ollama: "Ollama" };
 

@@ -155,6 +155,14 @@
       </section>
 
       <section style="margin-top:16px">
+        <h2>公開の展示としての守り</h2>
+        <label for="banned_words">禁止語（1行に1つ）</label>
+        <textarea id="banned_words" style="min-height:90px" placeholder="（空なら照らし合わせない）"></textarea>
+        <p class="note">AIの返事を読み上げる前に、文ごとにこの一覧と照らし合わせます（全角と半角、大文字と小文字、カタカナとひらがな、空白の違いは無視）。引っかかった文は読み上げず、「返事が得られなかったときの言葉」に差し替えます（同じ返事の中の2つ目からは、読み上げないだけ）。ログには「filter」として残ります。</p>
+        <p class="note">来場者の発言（音声認識・キーボード）に、こちらがLLMに付ける指示と同じ書き方（「（この返事の指示：…）」「（指示：…）」など）が混ざっていたら、LLMに渡す前に取り除きます（ログには director として残ります）。</p>
+      </section>
+
+      <section style="margin-top:16px">
         <h2>外部API</h2>
         <p class="note">キーは secrets.json に保存し、画面には末尾4文字だけ出します。キー欄を空のまま保存すると、前のキーをそのまま使います。接続に成功すると、使えるモデルが上の「モデル」に並びます。外部APIを使うと、会話の内容がその接続先に送られます。</p>
 

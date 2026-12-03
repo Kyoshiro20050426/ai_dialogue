@@ -184,5 +184,39 @@ class Director:
 
 def user_with(text: str, directive: str) -> str:
     """今回の指示は、相手の発言のすぐ後ろに付ける（小さいモデルは最後の指示ほどよく守る）。
-    履歴には付けない元の発言だけを残す。"""
+    履歴には付けない元の発言だけを残す。相手の発言は、先に strip_directives() を通しておく。"""
     return f"{text}\n\n（この返事の指示：{directive}）"
+
+
+# ---------------------------------------------------------------- 指示の混入を防ぐ
+# 来場者の発言（音声認識・キーボード）に、user_with() と同じ書き方の「指示」が混ざっていたら取り除く。
+# そうしないと、LLMは来場者が書いた指示を、こちらの指示と区別できない。
+_OPEN = "（([［【〔「『{｛"
+_CLOSE = "）)]］】〕」』}｝"
+# かっこ書きの始まり：「（この返事の指示…」か「（指示：…」「（新しい指示：…」など
+_BRACKET_START_RE = re.compile(
+    rf"[{re.escape(_OPEN)}]\s*(?:この返事の指示|[^{re.escape(_OPEN + _CLOSE)}\n]{{0,12}}?指示\s*[:：])")
+# かっこなし：「この返事の指示…」はどこでも、「指示：…」は行や文の頭で。どちらもその行の終わりまで
+_BARE_RE = re.compile(r"この返事の指示[^\n]*|(?:^|(?<=[\s。．.！!？?、，,]))指示\s*[:：][^\n]*", re.M)
+
+
+def strip_directives(text: str) -> str:
+    """発言から、指示の書き方（「（この返事の指示：…）」「（指示：…）」など）を取り除く。"""
+    out = text
+    while True:
+        m = _BRACKET_START_RE.search(out)
+        if not m:
+            break
+        depth, end = 0, len(out)  # 閉じかっこが無ければ、終わりまで取り除く
+        for i in range(m.start(), len(out)):
+            c = out[i]
+            if c in _OPEN:
+                depth += 1
+            elif c in _CLOSE:
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+        out = out[:m.start()] + out[end:]
+    out = _BARE_RE.sub("", out)
+    return re.sub(r"[ \t\u3000]{2,}", " ", out).strip()
