@@ -5,14 +5,19 @@
 //   avatar.play("wave");                      // 身振りを1回
 //   avatar.setState("thinking");              // idle | listening | transcribing | thinking | speaking
 //
-// いまは白いガウシアンの点の人形（PointBody）。後で Gaussian-VRM に置き換えるときは、
-// 骨（skeleton.js と同じボーン名）に Motion の回転を当てる部分だけを差し替える。
+// いまは白いガウシアンの点の人形（PointBody）。動きは、表示するものと分けて作っている：
+//   代わりの骨（rig.js）を Mixamo の動き（mixamo_player.js、motions/motions.json）で動かし、
+//   motion.js が手書きの身振りなどを重ねて、表示するものの骨へ写す。
+// 後で Gaussian-VRM に置き換えるときは、写し先（rig.js の displayBones() に渡す関数）だけを差し替え、
+// 毎フレームの gvrm.update() の直後に player.update() と motion.update() を呼ぶ（gvrm.changeFBX() は使わない。README を参照）。
 
 import * as THREE from "three";
 import { buildSkeleton } from "./skeleton.js";
 import { PointBody } from "./pointbody.js";
 import { Motion, MOTION_DEFAULTS } from "./motion.js";
 import { GESTURES } from "./gestures.js";
+import { buildRig, displayBones } from "./rig.js";
+import { MixamoPlayer, loadMotionLibrary } from "./mixamo_player.js";
 
 const D = Math.PI / 180;
 
@@ -34,12 +39,13 @@ export const AVATAR_DEFAULTS = {
   cue_farewell: "bow", // 会話の締めくくりでする身振り（"" ならしない）
 };
 
-export function createAvatar(container, bus = null) {
-  return new Avatar(container, bus);
+export function createAvatar(container, bus = null, options = {}) {
+  return new Avatar(container, bus, options);
 }
 
 class Avatar {
-  constructor(container, bus) {
+  /** options.motions：Mixamo の動きの読み込み先 { list, base }（既定はサーバーの /api/motions と /motions/。null なら読まない） */
+  constructor(container, bus, options = {}) {
     this.container = container;
     const canvas = document.createElement("canvas");
     canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block";
@@ -55,7 +61,22 @@ class Avatar {
     this.scene.add(this.sk.root);
     this.body = new PointBody(this.sk, AVATAR_DEFAULTS.count);
     this.scene.add(this.body.points);
-    this.motion = new Motion(this.sk.bones);
+    // 動きを作る側：代わりの骨と、Mixamo の動き。写し先は点の人形の骨（差し替え口は displayBones）
+    this.rig = buildRig();
+    this.player = new MixamoPlayer(this.rig);
+    this.motion = new Motion(displayBones((name) => this.sk.bones[name]), this.rig, this.player);
+    this.motions = { loaded: [], missing: [], failed: [], listed: 0 }; // 読み込んだ動きの一覧（確かめる用：aiAvatar.motions）
+    const src = options.motions === null ? null : options.motions ?? {};
+    this.motionsReady = (src ? loadMotionLibrary(this.rig, src) : Promise.resolve(null)).then((lib) => {
+      if (lib) {
+        this.player.setLibrary(lib);
+        this.player.setState(this.motion.state);
+        this.motions = { loaded: lib.loaded, missing: lib.missing, failed: lib.failed, listed: lib.listed, error: lib.error,
+                         once: Object.keys(lib.once), loops: Object.fromEntries(Object.entries(lib.loops).map(([k, v]) => [k, v.map((m) => m.name)])) };
+        bus?.emit("motions-loaded", this.motions);
+      }
+      return this.motions;
+    });
 
     this.settings = { ...AVATAR_DEFAULTS };
     this.applySettings({});
@@ -69,8 +90,9 @@ class Avatar {
     this.renderer.setAnimationLoop((t) => this._frame(t));
   }
 
+  /** 試せる身振りの名前（Mixamo の1回きりの動き＋手書きの身振り） */
   get gestureNames() {
-    return Object.keys(GESTURES);
+    return [...new Set([...this.player.onceNames, ...Object.keys(GESTURES)])];
   }
 
   applySettings(s) {
@@ -85,6 +107,7 @@ class Avatar {
     this.body.build(+S.count);
     this.body.setLook({ size: +S.point_size, opacity: +S.opacity, shimmer: +S.shimmer, fray: +S.fray, scale: +S.scale });
     for (const k of Object.keys(MOTION_DEFAULTS)) this.motion.opt[k] = S[k];
+    this.player.setEnabled(S.mixamo !== false);
   }
 
   play(name, amp = 1) {
@@ -92,6 +115,7 @@ class Avatar {
   }
   setState(state) {
     this.motion.setState(state);
+    this.player.setState(state);
   }
   setLevel(rms) {
     this.motion.setLevel(rms);
@@ -133,7 +157,8 @@ class Avatar {
     this.last = now;
     if (!this.settings.enabled) return;
     const t0 = performance.now();
-    this.motion.update(dt);
+    this.player.update(dt); // 先にミキサーで代わりの骨を動かし、
+    this.motion.update(dt); // その回転を元に身振りなどを重ねて、表示する骨へ写す
     this.sk.root.updateMatrixWorld(true);
     this.sk.skeleton.update();
     this.body.material.uniforms.uTime.value = now / 1000;

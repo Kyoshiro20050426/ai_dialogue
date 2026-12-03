@@ -237,11 +237,63 @@ uv run python -m app.server --llm local:Qwen/Qwen3-1.7B
 
 - **骨**（`skeleton.js`）：VRM の正規化された人型ボーンと同じ名前・同じ決まり（Tポーズで回転0、+Zが正面）。
 - **点**（`pointbody.js`）：体の表面に約3万個の点を置き、骨に合わせてGPUで動かす。1点は中心が明るく外へ消える丸（ガウシアン）で、加算合成で重ねる。
-- **動き**（`motion.js`）：ふだんの姿勢 → 状態の姿勢（聞いている・考え中・話している）→ 1回だけの身振り → 呼吸と揺れ、の順に重ねる。
+- **代わりの骨**（`rig.js`）：表示するものとは別の、動きを作るための骨（名前は VRM の骨と同じ）。Mixamo の動きはこれを動かし、毎フレーム、表示するものの骨へ回転を写す。表示するものを替えるときは、写し先だけを替える。
+- **動き**（`motion.js`）：Mixamo の動きが無いときは、今までどおり、ふだんの姿勢 → 状態の姿勢（聞いている・考え中・話している）→ 1回だけの身振り → 呼吸と揺れ、の順に重ねる。Mixamo の動きがあるときの重ね方は、下の「Mixamo の動き」。
 - **身振り**（`gestures.js`）：ボーン名 → 回転（度）のキーフレームで書く。手を振る・おじぎ・会釈・うなずく・首をかしげる・手のひらを差し出す・両腕を開く・肩をすくめる・頭に手を当てる・あごに手・自分を指す・拍を取る（右・左）・両手を少し開く。
 - **きっかけ**（`app/gestures.py`）：サーバーが会話から決まりどおりに選ぶ（声かけ→手を振る、「？」で終わる文→首をかしげる、「ありがとう」→会釈、分からない→肩をすくめる、休ませて→頭に手、締めくくり→おじぎ）。1往復につき1つまで。LLMの `[gesture:名前]` タグも効く。
-- **アバター用コンソール**：プレビュー、身振りを試すボタン（対話画面にも送れる）、見た目（点の数・大きさ・濃さ・きらめき・ほつれ・位置・カメラ）、動き、きっかけごとの身振りの選択。設定は `avatar.json` に保存。
-- 開発者ツールで `aiAvatar.play("wave")`、`aiAvatar.debugPose({ rightUpperArm: [0, 0, 40] })` と打つと、動きだけ試せます。
+- **アバター用コンソール**：プレビュー、身振りを試すボタン（Mixamo の動きも並ぶ。対話画面にも送れる）、見た目（点の数・大きさ・濃さ・きらめき・ほつれ・位置・カメラ）、動き、Mixamo の動き、きっかけごとの身振りの選択。設定は `avatar.json` に保存。
+- 開発者ツールで `aiAvatar.play("wave")`、`aiAvatar.play("bow")`（Mixamo の動きがあればそちら）、`aiAvatar.debugPose({ rightUpperArm: [0, 0, 40] })` と打つと、動きだけ試せます。`aiAvatar.motions` で、読み込んだ Mixamo の動きの一覧を見られます。
+
+### Mixamo の動き（motions/）
+
+Adobe の [Mixamo](https://www.mixamo.com/) の動き（FBX）を `motions/` に置くと、人形がその動きで動きます。**FBX は、このリポジトリには入っていません**（Adobe の条件で、ダウンロードした元のファイルは配布できないため。`motions/` の FBX は `.gitignore` 済み）。各自でダウンロードして置いてください。**1つも置かなければ、今までどおり手書きの姿勢と身振りで動きます。**
+
+1. **アカウント**：個人の Adobe ID（無料）でサインインする。大学などの Enterprise ID・Federated ID では、Mixamo を使えないことがある。
+2. **動きを選ぶ**：「Animations」で探す（検索語の例：idle・talking・thinking・listening・waving・bow・shrug）。キャラクターは既定のままでよい。「In Place」の項目がある動きは、オンにする（その場から動かないように）。
+3. **ダウンロードの設定**：
+   - Format：FBX Binary(.fbx) か FBX ASCII(.fbx)（どちらも読める。Gaussian-VRM の見本と同じにするなら ASCII）
+   - Skin：**Without Skin**
+   - Frames per Second：**60**
+   - Keyframe Reduction：**none**（キーフレームを削減しない）
+4. **置く**：`motions/` に入れ、ファイル名を `motions/motions.json` の `file` にそろえる（または `motions.json` を書き換える）。
+5. 対話画面とアバター用コンソールを**読み込み直す**。動きはページを開いたときにすべて読み込みます（会話の途中ではファイルを読まない）。読み込めたもの・読めなかったものは、対話コンソールのログと、アバター用コンソールの「Mixamo の動き」に出ます。サーバーを起動したときにも、置いてあるもの・無いものをログに出します。
+
+`motions/motions.json`（これだけは Git に入っている）の最初の中身：
+
+| 名前 | 種類 | 使うところ |
+|---|---|---|
+| `idle` | loop | 待機 |
+| `listen` | loop | 聞いている |
+| `think` | loop | 考え中（LLMの返事を待つ間） |
+| `talk` | loop | 話している |
+| `wave` | once | 声をかける |
+| `bow` | once | 締めくくり |
+| `open_arms` | once | 気持ちを込める（LLMのタグ） |
+| `shrug` | once | 分からない |
+
+- 1つの動きに書くもの：`file`（ファイル名）、`type`（`loop`＝繰り返す土台の動き／`once`＝1回きり）、`fade`（切り替えにかける秒数）、`speed`（速さの倍率）、`role`（loop のときは `idle`・`listen`・`think`・`talk` のどれか。once のときは説明で、身振りのボタンに出る）。
+- 状態が変わると、土台の動きをクロスフェードで切り替えます。その状態の loop が無いときは `idle` を使い、`idle` も無いときは手書きの姿勢と呼吸で動きます。
+- 話している（`role` が `talk`）の loop を何本か書くと（名前は `talk2` などにする）、話し始めるたびに順に替えます。
+- once の名前は、そのまま身振りの名前として使えます（アバター用コンソールの「身振りを試す」と「きっかけと身振り」、LLMの `[gesture:名前]`、システムプロンプトの `{身振りの一覧}`）。手書きの身振りと同じ名前なら、Mixamo の動きを使います。1回きりの動きが終わると、土台の動きへクロスフェードで戻ります。最中に次の1回きりの動きが来たら、新しい方に切り替えます。
+- 知らない名前は無視します。ファイルが無い・読めない動きは飛ばし、ログに知らせます。
+- 動きを選ぶときの注意：腕が胴の前を横切る動きは避ける（後で Gaussian-VRM に替えたとき、スプラットの重なり順が乱れやすい）。展示なので、歩き回る動きより、その場での小さな動きが向いています。
+
+**重ね方**（Mixamo の動きがあるとき。あとのものほど上に掛け合わせる）：
+
+1. Mixamo の土台の動き（状態ごとの loop）
+2. Mixamo の1回きりの動き（終わると土台へ戻る）
+3. 手書きの身振り（`gestures.js`。ふだんの姿勢からの差分として、小さく重ねる。Mixamo の「話している」の動きがあるときは、文ごとの小さな身振りはしない）
+4. 声の大きさに合わせた頭の揺れ
+5. 呼吸と揺れ（Mixamo の待機の動きと二重にならないよう、倍率で弱める）
+
+毎フレーム、Mixamo の動きが決めた回転から計算し直すので、重ねた分が積み重なっていくことはありません。
+
+アバター用コンソールの「Mixamo の動き」で変えられるもの：
+
+- Mixamo の動きを使う（`mixamo`。オフにすると、FBX があっても手書きの姿勢で動く）
+- 腰の位置（`root_motion`）：上下だけ動かす（`vertical`、既定）／動かさない（`none`）。前後左右には動かさないので、その場から離れない
+- Mixamo の上に重ねる呼吸と揺れ（`mixamo_breath`、既定 0.3）
+- 声で頭を揺らす：θ_t = α θ_{t−1} + (1−α) k r_t（r_t は再生中のAIの声の大きさ。RMS を4倍して1で頭打ちにした値）。なめらかさ α（`head_sway_alpha`、既定 0.85。大きいほどゆっくり追う。60 fps のときの値で、フレームの速さが違っても同じ速さになる）と、最大の角度 k（`head_sway_deg`、既定 6 度）
 
 ### 実際の人間のアバター（Gaussian-VRM）に置き換えるとき
 
@@ -250,8 +302,12 @@ uv run python -m app.server --llm local:Qwen/Qwen3-1.7B
   1. Scaniverse で全身を **Aポーズ** で撮影する。
   2. 「共有 → 書き出し → **PLY**」で `.ply` を書き出す（Scaniverse 独自の `.spz` ではない）。
   3. Gaussian-VRM の前処理ツール（PCのブラウザで動く。スマホは非対応）で `.ply` を読み込み、`.gvrm` にする。
-- **動かし方**：Gaussian-VRM 本来のアニメーションは Mixamo の `.fbx`（FBX ASCII、Without Skin、60 fps）。この試作の身振りは、VRM と同じボーン名の回転で書いているので、`.gvrm` の中の VRM の正規化ボーンに同じデータを当てられる見込み（`.fbx` は必須ではない）。
-- **差し替える場所**：`avatar.js` の `PointBody` の代わりに `.gvrm` を読み込み、`Motion` の出力（ボーン名 → 回転）を VRM の正規化ボーンへ書き込む。three.js は Gaussian-VRM のサンプルと同じ 0.170.0 を `static/vendor/` に置いてある。
+- **動かし方**：この試作では、代わりの骨（`rig.js`）を Mixamo の動きと手書きの身振りで動かし、毎フレーム、表示するものの骨へ回転を写している。写し先を `.gvrm` の中の VRM の正規化ボーンに替えれば、同じ動き（`motions/` の FBX も）がそのまま使える見込み。
+- **差し替える場所**：`avatar.js` の `PointBody` の代わりに `.gvrm` を読み込み、`Motion` に渡す写し先を `displayBones((name) => gvrm.character.currentVrm.humanoid.getNormalizedBoneNode(name))` に替える（今は `displayBones((name) => this.sk.bones[name])`。`rig.js` を参照）。three.js は Gaussian-VRM のサンプルと同じ 0.170.0 を `static/vendor/` に置いてある。
+- **注意**：
+  - `gvrm.changeFBX()` は使わない（切り替えのたびに FBX を読み直し、その間アバターが止まるため）。一度も呼ばなければ Gaussian-VRM 側のミキサーは作られないので、こちらで書いた回転が上書きされない。
+  - 回転は、毎フレームの `gvrm.update()` の**直後**に書き込む（`gvrm.update()` の中で、骨の姿勢がスプラットに写されるため）。そこで `player.update()` と `motion.update()` を呼ぶ。
+  - 腕が胴の前を横切る動きは、スプラットの重なり順が乱れやすいので、動きを選ぶときに避ける。
 - **ライセンス**：Gaussian-VRM のコードは MIT。リポジトリ内のサンプルのアバターや素材は研究用途のみなので、本番で使う前に条件を確かめる。
 
 ## ファイル
@@ -265,12 +321,14 @@ app/tts.py       音声合成（AivisSpeech → say）
 app/director.py  返し方の選択と、会話の締めくくり
 app/gestures.py  会話のきっかけから、アバターの身振りを選ぶ
 app/avatar_config.py  アバターの設定（avatar.json に保存）
+app/motions.py   Mixamo の動きの一覧（motions/motions.json）を読む（使える身振りの名前と、ファイルがあるかを知るため）
 app/server.py    FastAPI サーバー（/ws 対話、/ws/console コンソール、/ws/avatar アバター用コンソール）
 static/          対話画面とコンソール
-static/avatar/   背景のアバター（骨・点・動き・身振り）
+static/avatar/   背景のアバター（骨・点・動き・身振り。rig.js・mixamo.js・mixamo_player.js が Mixamo の動き）
+motions/         Mixamo の動き（FBX は各自で置く。.gitignore 済みで、motions.json だけ Git に入る）
 static/bgm.js    背景のBGM（再生・ダッキング・曲名の表示）
 bgm/             BGMの曲（.gitignore 済み）
-static/vendor/   three.js 0.170.0（オフラインでも動くよう手元に置いた。MIT）
+static/vendor/   three.js 0.170.0 と FBXLoader（オフラインでも動くよう手元に置いた。MIT）
 persona.example.json  人格の設定の見本（コピーして persona.json にする。persona.json は Git に入らない）
 LICENSE          このリポジトリのライセンス（MIT）
 THIRD_PARTY_NOTICES.md  同梱している第三者のコードの著作権表示と許諾表示
@@ -294,6 +352,8 @@ app/device.py    使う装置（CUDA・MPS・CPU）と数値の精度を選ぶ
 | three.js 0.170.0 | `static/vendor/three.module.min.js` | MIT | ファイル先頭の著作権表示を残し、許諾表示の全文を THIRD_PARTY_NOTICES.md に載せている |
 | webgl-noise（シンプレックスノイズ） | `static/textfx.js` のシェーダー | MIT | 関数の前に出典と著作権表示、全文を THIRD_PARTY_NOTICES.md に載せている |
 | mulberry32（疑似乱数） | `static/avatar/pointbody.js` | パブリックドメイン | 義務はないが出典を記している |
+| three.js の FBXLoader・NURBSCurve・NURBSUtils、fflate 0.8.2（FBX の読み込み） | `static/vendor/addons/` | MIT | three.js 0.170.0 のものを手を入れずに置き、ファイルの頭に出典と著作権表示を足している。全文は THIRD_PARTY_NOTICES.md |
+| three-vrm の見本（Mixamo の動きを VRM の骨に付け替える処理）と、同じ処理の Gaussian-VRM の版 | `static/avatar/mixamo.js` | MIT | 手を入れて使い、ファイルの頭に出典・著作権表示・変えたところを書いている。全文は THIRD_PARTY_NOTICES.md |
 
 ### 同梱していないもの（使う人が各自で入れる・規約を守る）
 
@@ -303,7 +363,8 @@ app/device.py    使う装置（CUDA・MPS・CPU）と数値の精度を選ぶ
 | Whisper（openai/whisper-*、選んだときだけ） | Apache-2.0 | 同上 |
 | Qwen3 などのLLM | 各モデルのライセンス | Gemma など、モデルごとに条件が違う。モデルのページを確認 |
 | AivisSpeech Engine と音声モデル | エンジンは別のアプリ。音声モデルは各モデルの規約 | 公演・配信で声を使うときは、話者モデルの利用条件（クレジット表記・商用の可否など）を確かめる |
-| Gaussian-VRM | コードは MIT。リポジトリ内のサンプルのアバター・素材は研究用途のみ | このリポジトリには、Gaussian-VRM のコードも素材も入っていない（背景の点の人形は独自に書いたもので、骨の名前を VRM の仕様にそろえているだけ）。将来組み込むときは、MIT の表示を THIRD_PARTY_NOTICES.md に足し、サンプル素材は使わず、自分で撮影・作成したアバターを使う |
+| Mixamo の動き（`motions/` の FBX） | Adobe の Mixamo の条件 | 個人の Adobe ID で使える。動きを作品の中で使うことはできるが、ダウンロードした元のファイルは配布できないので、リポジトリには入れていない（`.gitignore` 済み）。各自でダウンロードして置く（上の「Mixamo の動き」）。条件は Adobe のサイトで確かめる |
+| Gaussian-VRM | コードは MIT。リポジトリ内のサンプルのアバター・素材は研究用途のみ | このリポジトリには、Gaussian-VRM の素材は入っていない。コードは、Mixamo の動きを付け替える処理（`static/avatar/mixamo.js`）で three-vrm の見本とあわせて参考にしたので、MIT の表示を THIRD_PARTY_NOTICES.md に載せている（背景の点の人形は独自に書いたもので、骨の名前を VRM の仕様にそろえているだけ）。将来組み込むときは、サンプル素材は使わず、自分で撮影・作成したアバターを使う |
 | BGM（`bgm/`） | 曲ごと | 生成AIで作った曲は、そのサービスの利用規約（商用・公開の可否）を確かめる |
 | Python の依存（FastAPI・transformers・PyTorch など） | 各パッケージのライセンス（MIT・BSD・Apache-2.0 など） | `uv sync` で入る |
 | Gemini・OpenAI などのクラウドAPI | 各サービスの利用規約 | 使うと、会話の内容や声がその接続先に送られる |

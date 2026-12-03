@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 from .config import CONFIG_PATH
+from .motions import once_names
 
 AVATAR_PATH = CONFIG_PATH.with_name("avatar.json")  # config.json と同じフォルダ（テスト用の設定にも追従）
 
@@ -38,6 +39,12 @@ AVATAR_DEFAULTS: dict = {
     "level_link": 0.5,    # 声の大きさとの連動
     "gesture_speed": 1.0,  # 身振りの速さ
     "state_poses": True,  # 聞いている・考え中の姿勢をとる
+    # Mixamo の動き（motions/motions.json の FBX）があるとき
+    "mixamo": True,             # Mixamo の動きを使う（オフなら、FBX があっても手書きの姿勢で動く）
+    "root_motion": "vertical",  # 腰の位置：vertical＝上下だけ動かす / none＝動かさない
+    "mixamo_breath": 0.3,       # 手書きの呼吸と揺れを、Mixamo の土台の上にどれだけ重ねるか（倍率）
+    "head_sway_alpha": 0.85,    # 声の大きさで頭を揺らす：なめらかさ α
+    "head_sway_deg": 6.0,       # 声の大きさで頭を揺らす：最大の角度 k（度）
     # きっかけと身振り（"" ならしない）
     "auto_gestures": True,  # サーバーがきっかけで身振りを選ぶ
     "cue_greet": "wave",       # AIから声をかける（最初の文）
@@ -82,7 +89,9 @@ class AvatarSettings:
                 v = _coerce(AVATAR_DEFAULTS[k], v)
             except (TypeError, ValueError):
                 continue
-            if k.startswith("cue_") and v and v not in GESTURE_NAMES:
+            if k.startswith("cue_") and v and v not in GESTURE_NAMES and v not in once_names():
+                continue  # 手書きの身振りにも、Mixamo の1回きりの動きにも無い名前
+            if k == "root_motion" and v not in ("vertical", "none"):
                 continue
             if self.values.get(k) != v:
                 self.values[k] = v

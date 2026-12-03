@@ -1,0 +1,19 @@
+{
+  "_説明": [
+    "Mixamo の動きの一覧。FBX は各自で Mixamo からダウンロードして、このフォルダ（motions/）に置く（Adobe の条件で配布できないので、リポジトリには入れない）。",
+    "file：FBX のファイル名 / type：loop（土台の動き）か once（1回きりの動き） / fade：切り替えにかける秒数 / speed：再生の速さ / role：役割",
+    "loop の role は idle（待機）・listen（聞いている）・think（考え中）・talk（話している）のどれか。同じ role の動きが何本かあれば、その状態になるたびに順に替える（話している動きを何本か置くとよい）。",
+    "once は名前で呼ぶ（LLM の [gesture:名前]、アバター用コンソールのきっかけ）。手書きの身振りと同じ名前なら、こちらが使われる。once の role は説明書き。",
+    "ファイルが無い・読めない動きは飛ばす。土台の動き（idle）が無ければ、手書きの姿勢と呼吸で動く。"
+  ],
+  "motions": {
+    "idle": {"file": "idle.fbx", "type": "loop", "fade": 0.6, "speed": 1.0, "role": "idle"},
+    "listen": {"file": "listen.fbx", "type": "loop", "fade": 0.5, "speed": 1.0, "role": "listen"},
+    "think": {"file": "think.fbx", "type": "loop", "fade": 0.5, "speed": 1.0, "role": "think"},
+    "talk": {"file": "talk.fbx", "type": "loop", "fade": 0.4, "speed": 1.0, "role": "talk"},
+    "wave": {"file": "wave.fbx", "type": "once", "fade": 0.3, "speed": 1.0, "role": "声をかける"},
+    "bow": {"file": "bow.fbx", "type": "once", "fade": 0.4, "speed": 1.0, "role": "締めくくり"},
+    "open_arms": {"file": "open_arms.fbx", "type": "once", "fade": 0.3, "speed": 1.0, "role": "気持ちを込める（LLMのタグ）"},
+    "shrug": {"file": "shrug.fbx", "type": "once", "fade": 0.3, "speed": 1.0, "role": "分からない"}
+  }
+}

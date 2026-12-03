@@ -15,11 +15,16 @@ const canvas = $("wave");
 // 読み込みに失敗しても（WebGLが無いなど）、対話はそのまま続ける
 let avatar = null;
 let avatarSettings = null;
+let motionsStatus = null; // 読み込んだ Mixamo の動き（サーバーのログ用。つながるたびに送る）
 import("./avatar/avatar.js")
   .then(({ createAvatar }) => {
     avatar = createAvatar($("bg-layer"), bus);
     if (avatarSettings) avatar.applySettings(avatarSettings);
     window.aiAvatar = avatar; // デバッグ用：aiAvatar.play("wave") など
+    avatar.motionsReady.then((m) => {
+      motionsStatus = m;
+      send({ type: "motions_status", ...m });
+    });
   })
   .catch((e) => console.warn("アバターを表示できません:", e));
 
@@ -29,7 +34,11 @@ let ws;
 let retry = 500;
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => { retry = 500; setHint(""); };
+  ws.onopen = () => {
+    retry = 500;
+    setHint("");
+    if (motionsStatus) send({ type: "motions_status", ...motionsStatus });
+  };
   ws.onclose = () => {
     setHint("接続が切れました。再接続しています…");
     setTimeout(connect, retry);

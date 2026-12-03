@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>アバター用コンソール</title>
-  <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js" } }</script>
+  <script type="importmap">{ "imports": { "three": "/static/vendor/three.module.min.js", "three/addons/": "/static/vendor/addons/" } }</script>
   <style>
     :root {
       --bg: #0e0f11; --panel: #17191c; --line: #2a2d32; --fg: #e6e6e6; --dim: #8b9098;
@@ -39,6 +39,8 @@
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
     .grid button { text-align: left; font-size: 12.5px; }
     .grid button small { display: block; color: var(--dim); font-size: 11px; }
+    .grid button.mixamo { border-color: #4a3f6b; }
+    .grid button.mixamo small { color: #b9a8e8; }
     label.check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 10px; }
     label.check input { width: auto; }
     .field { display: grid; grid-template-columns: 1fr 58px; gap: 2px 8px; align-items: center; margin: 9px 0; }
@@ -80,6 +82,7 @@
         <h2>身振りを試す</h2>
         <div class="grid" id="gestures"></div>
         <label class="check"><input type="checkbox" id="toDisplay" checked> 対話画面のアバターにも送る</label>
+        <p class="note">紫の枠は Mixamo の動き（<code>motions/</code> に置いた FBX）。同じ名前の手書きの身振りがあっても、Mixamo の動きが使われます。</p>
       </section>
     </div>
 
@@ -92,6 +95,13 @@
       <section>
         <h2>動き</h2>
         <div id="move"></div>
+      </section>
+
+      <section>
+        <h2>Mixamo の動き</h2>
+        <p class="note" id="motionsInfo">読み込み中…</p>
+        <div id="mixamo"></div>
+        <p class="note">FBX は <code>motions/</code> に置き、<code>motions/motions.json</code> に名前・ファイル・種類（loop／once）を書きます（README の「Mixamo の動き」）。置いたら、対話画面とこのページを読み込み直してください。土台の動き（idle）が無いときは、手書きの姿勢と呼吸で動きます。「声で頭を揺らす」は、Mixamo の動きで動いているときに、話している声の大きさに合わせて頭を小さく揺らします（θ = α×前の θ ＋ (1−α)×k×声の大きさ）。</p>
       </section>
 
       <section>

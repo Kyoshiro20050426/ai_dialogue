@@ -26,6 +26,13 @@ const MOVE = [
   ["gesture_speed", "身振りの速さ", "range", 0.3, 2, 0.05],
   ["state_poses", "聞いている・考え中の姿勢をとる", "check"],
 ];
+const MIXAMO = [
+  ["mixamo", "Mixamo の動きを使う（オフなら手書きの姿勢）", "check"],
+  ["root_motion", "腰の位置", "select", [["vertical", "上下だけ動かす"], ["none", "動かさない"]]],
+  ["mixamo_breath", "Mixamo の上に重ねる呼吸と揺れ（倍率）", "range", 0, 1, 0.05],
+  ["head_sway_alpha", "声で頭を揺らす：なめらかさ α", "range", 0, 0.98, 0.01],
+  ["head_sway_deg", "声で頭を揺らす：最大の角度 k（度）", "range", 0, 15, 0.5],
+];
 const CUES = [
   ["auto_gestures", "きっかけで身振りをする", "check"],
   ["cue_greet", "AIから声をかける（最初の文）", "select"],
@@ -66,20 +73,38 @@ $("states").addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------ 身振りを試す
-for (const [name, g] of Object.entries(GESTURES)) {
-  const b = document.createElement("button");
-  b.innerHTML = `${g.label}<small>${name}</small>`;
-  b.onclick = () => {
-    avatar.play(name);
-    if ($("toDisplay").checked) send({ type: "gesture", name });
-  };
-  $("gestures").appendChild(b);
+// Mixamo の1回きりの動き（motions/motions.json）と、手書きの身振り。同じ名前なら Mixamo の動きが使われる
+let mixamoOnce = {}; // 名前 → 役割（説明）
+function gestureList() {
+  const only = Object.entries(mixamoOnce).filter(([name]) => !(name in GESTURES))
+    .map(([name, role]) => ({ name, label: role || name, mixamo: true }));
+  return [...only, ...Object.entries(GESTURES).map(([name, g]) => ({ name, label: g.label, mixamo: name in mixamoOnce }))];
 }
+function buildGestureButtons() {
+  const box = $("gestures");
+  box.textContent = "";
+  for (const { name, label, mixamo } of gestureList()) {
+    const b = document.createElement("button");
+    b.innerHTML = `<span></span><small></small>`;
+    b.firstChild.textContent = label;
+    b.lastChild.textContent = mixamo ? `${name}・Mixamo` : name;
+    if (mixamo) b.classList.add("mixamo");
+    b.onclick = () => {
+      avatar.play(name);
+      if ($("toDisplay").checked) send({ type: "gesture", name });
+    };
+    box.appendChild(b);
+  }
+}
+buildGestureButtons();
 
 // ------------------------------------------------------------ 設定の欄
 function gestureOptions(sel) {
+  const value = sel.value;
+  sel.textContent = "";
   sel.add(new Option("（しない）", ""));
-  for (const [name, g] of Object.entries(GESTURES)) sel.add(new Option(`${g.label}（${name}）`, name));
+  for (const { name, label, mixamo } of gestureList()) sel.add(new Option(`${label}（${name}${mixamo ? "・Mixamo" : ""}）`, name));
+  sel.value = value;
 }
 const fmt = (v, step) => (step >= 1 ? String(Math.round(v)) : Number(v).toFixed(step < 0.05 ? 2 : step < 0.1 ? 2 : 1));
 
@@ -106,17 +131,41 @@ function buildFields(container, spec) {
     } else {
       wrap.innerHTML = `<label for="f_${key}">${label}</label><select id="f_${key}"></select>`;
       container.appendChild(wrap);
-      gestureOptions($(`f_${key}`));
-      $(`f_${key}`).onchange = (e) => change(key, e.target.value, true);
+      const sel = $(`f_${key}`);
+      if (Array.isArray(min)) for (const [v, text] of min) sel.add(new Option(text, v)); // 決まった選択肢
+      else {
+        sel.dataset.gestures = "1"; // 身振りの選択肢（Mixamo の動きを読み込んだら作り直す）
+        gestureOptions(sel);
+      }
+      sel.onchange = (e) => change(key, e.target.value, true);
     }
   }
 }
 buildFields($("look"), LOOK);
 buildFields($("move"), MOVE);
+buildFields($("mixamo"), MIXAMO);
 buildFields($("cues"), CUES);
 
+// プレビューの人形が Mixamo の動きを読み込んだら、一覧を出し、ボタンときっかけの選択肢を作り直す
+avatar.motionsReady.then((m) => {
+  mixamoOnce = Object.fromEntries((m.once ?? []).map((n) => [n, avatar.player.lib?.once[n]?.role ?? ""]));
+  const loops = Object.entries(m.loops ?? {}).filter(([, v]) => v.length).map(([k, v]) => `${k}：${v.join("・")}`);
+  const parts = [];
+  if (m.error) parts.push(m.error);
+  else if (!m.loaded.length && !m.failed.length) parts.push("FBX がまだ置かれていません（手書きの姿勢と身振りで動いています）。");
+  if (loops.length) parts.push(`土台の動き ${loops.join("　")}`);
+  if (m.once?.length) parts.push(`1回きりの動き ${m.once.join("・")}`);
+  if (m.loaded.length && !m.loops?.idle?.length) parts.push("待機（idle）の動きが無いので、その状態は手書きの姿勢で動きます。");
+  if (m.loaded.length && m.missing?.length) parts.push(`ファイルが無いので飛ばしたもの ${m.missing.map((f) => `${f.name}（${f.file}）`).join("・")}`);
+  if (m.failed.length) parts.push(`読めなかったもの ${m.failed.map((f) => `${f.name}（${f.error}）`).join("・")}`);
+  $("motionsInfo").textContent = parts.join(" ／ ");
+  buildGestureButtons();
+  for (const sel of document.querySelectorAll("select[data-gestures]")) gestureOptions(sel);
+  showSettings(settings);
+});
+
 function showSettings(s) {
-  for (const [key, , kind, , , step] of [...LOOK, ...MOVE, ...CUES]) {
+  for (const [key, , kind, , , step] of [...LOOK, ...MOVE, ...MIXAMO, ...CUES]) {
     const el = $(`f_${key}`);
     if (!el || document.activeElement === el) continue;
     if (kind === "check") el.checked = !!s[key];

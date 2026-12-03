@@ -33,3 +33,10 @@ bgm/
 *.ply
 *.spz
 avatars/
+
+# Mixamo の動き（FBX）。Adobe の条件で元のファイルは配布できないので入れない（各自で Mixamo からダウンロードして置く）。
+# 一覧の motions/motions.json だけは入れる
+motions/*
+!motions/motions.json
+*.fbx
+*.FBX

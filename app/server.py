@@ -33,6 +33,7 @@ from .asr import LANGUAGE_CHOICES, LOCAL_ASR_CHOICES, OPENAI_ASR_CHOICES
 from .avatar_config import AVATAR_DEFAULTS, GESTURE_NAMES, AvatarSettings
 from .director import GREET_PLACEHOLDER, Director, strip_directives, user_with
 from .gestures import GestureCues
+from .motions import MOTIONS_DIR, once_names, read_motions, status_text as motions_status_text
 from .llm import LLMConnectionError
 from .config import (BGM_DIR, BGM_EXTS, GEMINI_MODEL_CHOICES, LOCAL_MODEL_CHOICES, PERSONA_PATH, STATIC_DIR, Settings,
                      gemini_available, load_persona, masked_secrets, save_secrets)
@@ -75,6 +76,7 @@ class State:
         self.mic_spoke_at = 0.0                      # 最後に話し声を拾っていた時刻
         self.greet_auto = False                      # いまの声かけは「自動で呼びかけ」か（だれもいないかもしれない）
         self.prompt_checked = ""                     # 置き換え忘れの {…} を確かめ済みのシステムプロンプト
+        self.motions_logged = ""                     # 画面から届いた Mixamo の読み込み結果（同じものは1回だけログに出す）
         BGM_DIR.mkdir(exist_ok=True)
         if self.settings.sync_bgm():                 # bgm/ の中身に並びを合わせる
             self.settings.save()
@@ -185,8 +187,9 @@ PLACEHOLDER_RE = re.compile(r"\{[^{}\s]{1,20}\}")  # 置き換え忘れの {…}
 
 
 def usable_gestures() -> list[str]:
-    """いま使える身振りの名前（手書きの身振り）"""
-    return list(GESTURE_NAMES)
+    """いま使える身振りの名前：手書きの身振りと、Mixamo の1回きりの動き（motions/motions.json にあり、ファイルもあるもの）。
+    同じ名前なら、画面の側で Mixamo の動きが使われる"""
+    return list(GESTURE_NAMES) + [n for n in once_names() if n not in GESTURE_NAMES]
 
 
 def llm_gestures(s: Settings) -> list[str]:
@@ -446,7 +449,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                 timing["spoken"] = idx
 
         send_task = asyncio.create_task(sender())
-        splitter = SentenceSplitter(list(s.gestures) + GESTURE_NAMES)
+        splitter = SentenceSplitter(list(s.gestures) + usable_gestures())
         error = None
         while True:
             kind, val = await chunks.get()
@@ -681,6 +684,7 @@ async def lifespan(app: FastAPI):
 
     loads = asyncio.create_task(startup_loads())
     S.tts.aivis_alive(S.settings, force=True)
+    await log("system", motions_status_text())
 
     async def ticker():
         n = 0
@@ -741,7 +745,15 @@ async def no_cache(request, call_next):
     return res
 
 
+@app.get("/api/motions")
+async def api_motions():
+    """Mixamo の動きの一覧（motions/motions.json）に、ファイルがあるか（exists）を足したもの。画面は、無いファイルを読みに行かない"""
+    return {"motions": read_motions()}
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+MOTIONS_DIR.mkdir(exist_ok=True)
+app.mount("/motions", StaticFiles(directory=MOTIONS_DIR), name="motions")  # Mixamo の動きの一覧と FBX（各自で置く）
 BGM_DIR.mkdir(exist_ok=True)
 app.mount("/bgm", StaticFiles(directory=BGM_DIR), name="bgm")
 
@@ -779,6 +791,27 @@ async def upload_bgm(name: str, request: Request):
     return {"ok": True, "file": dest.name}
 
 
+async def log_motions_status(msg: dict) -> None:
+    """画面が Mixamo の動きを読み込んだ結果をログに出す（画面が何枚あっても、同じ結果は1回だけ）"""
+    loaded = [str(x) for x in msg.get("loaded") or []]
+    missing = [f"{f.get('name')}（{f.get('file')}）" for f in msg.get("missing") or [] if isinstance(f, dict)]
+    failed = [f"{f.get('name')}（{f.get('error')}）" for f in msg.get("failed") or [] if isinstance(f, dict)]
+    key = json.dumps([sorted(loaded), sorted(missing), sorted(failed), msg.get("error")], ensure_ascii=False)
+    if key == S.motions_logged:
+        return
+    S.motions_logged = key
+    if msg.get("error"):
+        await log("error", f"Mixamo の動き：{msg['error']}")
+    if loaded:
+        await log("system", "Mixamo の動きを読み込んだ（画面）：" + "、".join(loaded))
+        if missing:
+            await log("system", "Mixamo の動き：ファイルが無いので飛ばした（画面）：" + "、".join(missing))
+    elif missing and not failed:
+        await log("system", "Mixamo の動き：FBX が置かれていないので、画面は手書きの姿勢と身振りで動きます")
+    if failed:
+        await log("error", "Mixamo の動きを読めなかったので飛ばした（画面）：" + "、".join(failed))
+
+
 @app.websocket("/ws")
 async def ws_display(ws: WebSocket):
     await ws.accept()
@@ -811,6 +844,8 @@ async def ws_display(ws: WebSocket):
                 if S.mic_speaking:
                     S.mic_spoke_at = time.time()
                 await _send_all(S.consoles, {"type": "mic_level", **{k: msg.get(k) for k in ("db", "floor", "thr", "speaking", "paused")}})
+            elif msg.get("type") == "motions_status":
+                await log_motions_status(msg)
             elif msg.get("type") == "played" and ws is S.audio_owner:
                 on_played()  # AIの話を最後まで再生した（無言の時間を、ここから数える）
             elif msg.get("type") == "bgm_now" and ws is S.audio_owner:
@@ -1009,7 +1044,7 @@ async def ws_avatar(ws: WebSocket):
                     await to_displays(avatar_settings_msg())
                     state = {"type": "avatar_state", "settings": S.avatar.values, "defaults": AVATAR_DEFAULTS}
                     await _send_all(S.avatar_consoles, state)
-            elif t == "gesture" and msg.get("name") in GESTURE_NAMES:
+            elif t == "gesture" and msg.get("name") in usable_gestures():
                 await to_displays({"type": "avatar_gesture", "name": msg["name"]})
                 await log("gesture", f"{msg['name']}（アバター用コンソールから試す）", gesture=msg["name"], why="試す")
     except (WebSocketDisconnect, WebSocketDisconnected):
