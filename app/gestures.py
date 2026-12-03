@@ -42,12 +42,20 @@ class GestureCues:
             return pick
         return None
 
+    # 決まった言葉の種類 → (きっかけの設定, ログの説明)。無言のお別れは、会話の終わりの身振り（cue_farewell）に任せる
+    FIXED = {
+        "unknown": ("cue_unknown", "分からない"),
+        "rest": ("cue_rest", "休ませて"),
+        "silence_prompt": ("cue_question", "無言：聞き直す"),
+    }
+
     def for_fallback(self, kind: str, a: AvatarSettings) -> tuple[str, str] | None:
-        """代わりの言葉（分からない／休ませて）を話すとき"""
-        if not a["auto_gestures"]:
+        """決まった言葉（分からない／休ませて／無言のときの聞き直し）を話すとき"""
+        if not a["auto_gestures"] or kind not in self.FIXED:
             return None
-        name = a["cue_rest"] if kind == "rest" else a["cue_unknown"]
+        key, why = self.FIXED[kind]
+        name = a[key]
         if not name:
             return None
         self.used = True
-        return name, ("休ませて" if kind == "rest" else "分からない")
+        return name, why

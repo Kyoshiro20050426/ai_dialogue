@@ -116,6 +116,8 @@ async function playNext() {
     fx.setWaiting(false);
     state = "idle";
     bus.emit("idle");
+    // 最後まで再生した（無言の聞き直し・お別れまでの時間を、サーバーはここから数える）
+    if (audioOwner) send({ type: "played" });
     return playNext();
   }
   // sentence

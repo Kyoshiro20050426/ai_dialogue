@@ -139,6 +139,15 @@
         <textarea id="rest_lines" style="min-height:110px"></textarea>
         <label for="end_words">別れの言葉（読点区切り。言われたら締めくくる）</label>
         <input id="end_words">
+        <div class="row">
+          <div><label for="silence_prompt_sec">無言のとき、聞き直すまで（秒）</label><input id="silence_prompt_sec" type="number" min="0" step="1"></div>
+          <div><label for="silence_farewell_sec">聞き直してから、お別れまで（秒）</label><input id="silence_farewell_sec" type="number" min="0" step="1"></div>
+        </div>
+        <label for="silence_prompt_lines">無言のときの聞き直し（1行に1つ。LLMを使わずに、この中から選んで話します）</label>
+        <textarea id="silence_prompt_lines" style="min-height:70px"></textarea>
+        <label for="silence_farewell_lines">聞き直しても黙っていたときのお別れ（1行に1つ。話したあと会話を終えます）</label>
+        <textarea id="silence_farewell_lines" style="min-height:70px"></textarea>
+        <p class="note">「常に聞く」方式のときだけ働きます（押して話す方式では働きません）。AIが質問を言い終えてから「聞き直すまで」の秒数だれも話さなければ、1回だけ聞き直します。さらに「お別れまで」の秒数黙っていたら、お別れを言って会話を終えます。どちらも 0 で使いません（聞き直しを 0 にすると、質問のあと「お別れまで」の秒数でお別れを言います）。「会話が終わると自動で」声をかけたときは、だれもいないかもしれないので働きません。「放置でリセット」はこれまでどおり別に働きます。</p>
         <p class="note">「締めくくってよい往復」から先は、AIが自然に終われると判断したとき、または「はい」「そうですね」のような短い返事が続いたときに締めくくります。「必ず締めくくる往復」か別れの言葉で必ず終わります。終わると、表示が奥へ消えて最初の状態に戻ります。0 にするとその仕組みは無効です。</p>
         <p class="note">予告を 1 にすると、必ず締めくくる往復の1つ前で、確率ではなく必ず「最後にひとつ聞いてもいいですか」と断ってから短い質問をします（その往復では、締めくくりの誘いは付けません）。0 で使いません。</p>
         <label for="random_seed">乱数の種（返し方の選び方と締めくくりの誘いを、試験のために固定する。空なら固定しない）</label>

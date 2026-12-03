@@ -68,6 +68,12 @@ class State:
         self.avatar_consoles: set[WebSocket] = set()  # アバター用コンソール
         self.cues = GestureCues()                    # きっかけから身振りを選ぶ
         self.bgm_now: dict = {}                      # いま流れている曲（音の担当の画面から届く）
+        # 無言の見張り（常に聞くモードだけ）："asked"＝AIが質問した／"prompted"＝聞き直した
+        self.silence_stage: str | None = None
+        self.silence_since: float | None = None      # AIがそれを言い終えた時刻（音の担当の画面が知らせる）
+        self.mic_speaking = False                    # 常に聞くモードで、いま話し声を拾っているか
+        self.mic_spoke_at = 0.0                      # 最後に話し声を拾っていた時刻
+        self.greet_auto = False                      # いまの声かけは「自動で呼びかけ」か（だれもいないかもしれない）
         BGM_DIR.mkdir(exist_ok=True)
         if self.settings.sync_bgm():                 # bgm/ の中身に並びを合わせる
             self.settings.save()
@@ -257,6 +263,7 @@ def can_greet() -> bool:
 async def maybe_greet(why: str) -> None:
     if can_greet():
         await log("system", f"AIから声をかける（{why}）")
+        S.greet_auto = why == "自動"
         await handle_input(greet=True)
 
 
@@ -293,6 +300,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         assert text is not None
 
         if not greet:
+            clear_silence()  # 話しかけられた（聞き取れなかったときは、黙っていたのと同じに扱う）
             await to_displays({"type": "user_text", "text": text})
         # 読み込み中（起動直後やモデル切り替え中）なら少し待つ
         for _ in range(600):
@@ -344,6 +352,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         # 3) 文ができるたびに読み上げて送る（LLMの生成と並行）
         out_q: asyncio.Queue = asyncio.Queue()
         timing = {"first_token": None, "first_content": None, "first_audio": None, "spoken": 0}
+        spoken: list[str] = []  # 実際に読み上げた文
 
         async def sender():
             idx = 0
@@ -372,6 +381,7 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                     "audio": base64.b64encode(wav).decode(), "engine": eng,
                 })
                 await log("tts", val, engine=eng, ms=round((time.perf_counter() - ts) * 1000))
+                spoken.append(val)
                 idx += 1
                 timing["spoken"] = idx
 
@@ -416,7 +426,9 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             await log("error", f"LLM（{kind}）: {error}")
         # 何も話せなかったら、LLMを通さずに決まった言葉で返す
         if not stop.is_set() and timing["spoken"] == 0:
-            await speak_fallback("rest" if isinstance(error, LLMConnectionError) else "unknown", s)
+            line = await speak_fallback("rest" if isinstance(error, LLMConnectionError) else "unknown", s)
+            if line:
+                spoken.append(line)
 
         # 履歴には読み上げたのと同じ（タグ・thinkを除いた）文字列を残す
         reply = clean(TAG_RE.sub("", THINK_RE.sub("", raw)))
@@ -433,7 +445,6 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                   first_audio_ms=timing["first_audio"], total_ms=total)
         S.last_activity = time.time()
         if not stop.is_set():
-            await to_displays({"type": "done"})
             ended_by_ai = bool(END_TAG_RE.search(raw))
             if ended_by_ai and not S.director.soft_offered:
                 ended_by_ai = False
@@ -442,7 +453,12 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
                 # 質問しながら [end] を付けても、会話は終えない（相手の答えを待つ）
                 ended_by_ai = False
                 await log("director", "AIの [end] を無視（まだ質問しているため）")
-            if (closing or ended_by_ai) and not error and not greet:
+            ending = (closing or ended_by_ai) and not error and not greet
+            # AIが質問して会話が続くなら、無言の見張りを始める（自動の呼びかけは、だれもいないかもしれないので除く）
+            if not ending and not (greet and S.greet_auto) and any(re.search(r"[?？]", x) for x in spoken):
+                arm_silence("asked")
+            await to_displays({"type": "done"})
+            if ending:
                 await end_session("AIが締めくくり" if ended_by_ai and not closing else note)
     except Exception as e:
         await log("error", repr(e))
@@ -481,31 +497,93 @@ def timing_text(timing: dict, first_reasoning: int | None, stats: llm_mod.Stream
     return " / ".join(parts) + (f"（推論 {'・'.join(amount)}）" if amount else "")
 
 
-async def speak_fallback(kind: str, s: Settings, send_done: bool = False) -> None:
-    """LLMが返事をくれなかったときの言葉を、一覧からランダムに選んで話す（直前と同じものは避ける）。
-    kind: "unknown"＝ちょっと分からないな系 / "rest"＝頭が痛いから少し休ませて系"""
+# 決まった言葉（LLMを通さずに話す）：種類 → (設定の一覧の名前, ログの見出し)
+FIXED_LINES = {
+    "unknown": ("unknown_lines", "分からない"),
+    "rest": ("rest_lines", "休ませて"),
+    "silence_prompt": ("silence_prompt_lines", "無言：聞き直す"),
+    "silence_farewell": ("silence_farewell_lines", "無言：お別れ"),
+}
+
+
+async def speak_fallback(kind: str, s: Settings, send_done: bool = False) -> str | None:
+    """LLMを通さず、決まった言葉を一覧からランダムに選んで話す（直前と同じものは避ける）。話した文を返す。
+    kind: "unknown"＝ちょっと分からないな系 / "rest"＝頭が痛いから少し休ませて系
+          "silence_prompt"＝無言のときの聞き直し / "silence_farewell"＝無言のときのお別れ"""
     import random
 
-    lines = [x for x in (s.rest_lines if kind == "rest" else s.unknown_lines) if x.strip()]
+    key, label = FIXED_LINES[kind]
+    lines = [x for x in getattr(s, key) if x.strip()]
     if not lines:
-        return
+        if send_done:
+            await to_displays({"type": "done"})
+        return None
     text = random.choice([x for x in lines if x != S.last_fallback] or lines)
     S.last_fallback = text
     loop = asyncio.get_running_loop()
     try:
         wav, eng = await loop.run_in_executor(S.tts_pool, S.tts.synth, text, s)
     except Exception as e:
-        await log("error", f"代わりの言葉も読み上げられませんでした: {e}")
+        await log("error", f"決まった言葉も読み上げられませんでした: {e}")
         await to_displays({"type": "error", "text": text})
-        return
+        return None
     cue = S.cues.for_fallback(kind, S.avatar)
     if cue:
         await send_gesture(*cue)
     await to_displays({"type": "sentence", "index": 0, "text": text,
                        "audio": base64.b64encode(wav).decode(), "engine": eng})
-    await log("fallback", f"{'休ませて' if kind == 'rest' else '分からない'}：{text}", engine=eng)
+    await log("silence" if kind.startswith("silence") else "fallback", f"{label}：{text}", engine=eng)
     if send_done:  # 1往復の処理の途中で呼ぶときは、最後の done はそちらが送る
         await to_displays({"type": "done"})
+    return text
+
+
+# ---------------------------------------------------------------- 無言のとき（常に聞くモードだけ）
+
+SPEECH_GRACE_SEC = 1.5  # 話し声が途切れてから、録音がサーバーに届くまでの猶予
+
+
+def arm_silence(stage: str) -> None:
+    """無言の見張りを始める。時間は、音の担当の画面が「言い終えた」と知らせてから数える"""
+    S.silence_stage = stage
+    S.silence_since = None
+
+
+def clear_silence() -> None:
+    S.silence_stage = None
+    S.silence_since = None
+
+
+def on_played() -> None:
+    """音の担当の画面が、AIの話を最後まで再生した"""
+    if S.silence_stage and S.silence_since is None:
+        S.silence_since = time.time()
+
+
+async def check_silence() -> None:
+    """AIが質問を言い終えてから黙っていたら、1回だけ聞き直し、さらに黙っていたら別れを言って終える。
+    押して話す方式のときは働かない（話す気のある人がボタンを押すので）。LLMは使わない。"""
+    s = S.settings
+    if s.mic_mode != "always" or S.silence_stage is None or S.silence_since is None:
+        return
+    if S.busy or S.mic_speaking or (S.turn_task is not None and not S.turn_task.done()):
+        return
+    if time.time() - S.mic_spoke_at < SPEECH_GRACE_SEC:  # 話し終えた直後は、録音が届くのを待つ
+        return
+    quiet = time.time() - S.silence_since
+    if S.silence_stage == "asked" and s.silence_prompt_sec > 0:
+        if quiet >= s.silence_prompt_sec:
+            arm_silence("prompted")
+            S.last_activity = time.time()
+            await log("director", f"{s.silence_prompt_sec}秒 話しかけられなかった：聞き直す")
+            if not await speak_fallback("silence_prompt", s, send_done=True):
+                on_played()  # 言葉が無ければ、聞き直したことにして次の段へ
+    elif s.silence_farewell_sec > 0 and quiet >= s.silence_farewell_sec:
+        # 聞き直したあと（聞き直しを使わないときは、質問のあと）も黙っていた
+        clear_silence()
+        await log("director", f"さらに{s.silence_farewell_sec}秒 話しかけられなかった：お別れを言って終える")
+        said = await speak_fallback("silence_farewell", s, send_done=True)
+        await end_session(f"{s.silence_farewell_sec}秒 無言（お別れ）", silent=not said)
 
 
 async def end_session(why: str, silent: bool = False) -> None:
@@ -513,6 +591,7 @@ async def end_session(why: str, silent: bool = False) -> None:
     S.history.clear()
     S.director.reset()
     S.greeting = None
+    clear_silence()
     S.last_activity = time.time()
     await log("system", f"会話を終了（{why}）")
     await to_displays({"type": "session_end", "silent": silent})
@@ -534,8 +613,18 @@ async def lifespan(app: FastAPI):
     S.tts.aivis_alive(S.settings, force=True)
 
     async def ticker():
+        n = 0
         while True:
-            await asyncio.sleep(2)
+            await asyncio.sleep(0.5)
+            n += 1
+            # 無言の見張り（聞き直し・お別れ）は、秒の単位で効くように細かく見る
+            try:
+                await check_silence()
+            except Exception as e:
+                clear_silence()
+                await log("error", f"無言のときの処理に失敗: {e!r}")
+            if n % 4:
+                continue
             if S.consoles:
                 await push_status()
             # しばらく話しかけられなければ、会話をリセット（次の来場者のため）
@@ -648,7 +737,12 @@ async def ws_display(ws: WebSocket):
                     S.turn_stop.set()
             elif msg.get("type") == "mic_level" and ws is S.audio_owner:
                 # 常に聞くモードの音の大きさ（コンソールで、しきい値を調整するため）
+                S.mic_speaking = bool(msg.get("speaking"))  # 話している途中なら、無言の聞き直しをしない
+                if S.mic_speaking:
+                    S.mic_spoke_at = time.time()
                 await _send_all(S.consoles, {"type": "mic_level", **{k: msg.get(k) for k in ("db", "floor", "thr", "speaking", "paused")}})
+            elif msg.get("type") == "played" and ws is S.audio_owner:
+                on_played()  # AIの話を最後まで再生した（無言の時間を、ここから数える）
             elif msg.get("type") == "bgm_now" and ws is S.audio_owner:
                 # 音の担当の画面が、曲の再生を始めた／止めた：コンソールと、ほかの画面（曲名の表示用）へ
                 f = str(msg.get("file") or "")
@@ -758,6 +852,7 @@ async def ws_console(ws: WebSocket):
                 S.history.clear()
                 S.director.reset()
                 S.greeting = None
+                clear_silence()
                 await log("system", "会話履歴をリセット")
                 await to_displays({"type": "reset"})
                 await _send_all(S.consoles, await console_state())

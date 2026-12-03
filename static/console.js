@@ -4,11 +4,13 @@ const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_token
                 "tts_engine", "aivis_speed", "say_voice", "text_fluid", "text_settle_ms",
                 "openai_base_url", "ollama_base_url",
                 "soft_end_turns", "max_turns", "notice_turn", "random_seed", "idle_reset_sec", "short_reply_chars", "short_reply_count",
+                "silence_prompt_sec", "silence_farewell_sec",
                 "opening_question", "greet_mode", "greet_delay_sec",
                 "asr_model", "asr_language", "mic_mode", "vad_silence_ms", "vad_min_speech_ms", "vad_max_sec"];
 // リストの設定（画面では改行や読点で区切った文字列）
 const BOOL_FIELDS = ["turn_directives", "vad_barge_in"];
-const LIST_FIELDS = { question_styles: "\n", end_words: "、", unknown_lines: "\n", rest_lines: "\n" };
+const LIST_FIELDS = { question_styles: "\n", end_words: "、", unknown_lines: "\n", rest_lines: "\n",
+                      silence_prompt_lines: "\n", silence_farewell_lines: "\n" };
 const KEY_FIELDS = { gemini: "gemini_api_key", openai: "openai_api_key", ollama: "ollama_api_key" };
 const LLM_LABEL = { local: "ローカル", gemini: "Gemini", openai: "OpenAI互換", ollama: "Ollama" };
 

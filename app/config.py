@@ -89,6 +89,16 @@ DEFAULT_REST_LINES = [
     "ごめんね、いまちょっと考えがまとまらない。少しだけ休ませて。",
     "少し休んでから、また話そう。",
 ]
+# 常に聞くモードで、AIの質問のあと黙っていたとき：1回だけ聞き直す（LLMは使わない）
+DEFAULT_SILENCE_PROMPT_LINES = [
+    "……あれ、聞こえませんでしたか？",
+    "えっと……いまの、聞こえていたかな？",
+]
+# 聞き直したあとも黙っていたとき：別れを言って会話を終える（LLMは使わない）
+DEFAULT_SILENCE_FAREWELL_LINES = [
+    "……行ってしまったかな。話してくれて、ありがとう。",
+    "また、いつでも話しかけてね。",
+]
 
 
 def _load_persona() -> None:
@@ -104,7 +114,8 @@ def _load_persona() -> None:
     if isinstance(data.get("system_prompt"), str) and data["system_prompt"].strip():
         DEFAULT_SYSTEM_PROMPT = data["system_prompt"]
     for key, name in (("question_styles", "DEFAULT_STYLES"), ("unknown_lines", "DEFAULT_UNKNOWN_LINES"),
-                      ("rest_lines", "DEFAULT_REST_LINES")):
+                      ("rest_lines", "DEFAULT_REST_LINES"), ("silence_prompt_lines", "DEFAULT_SILENCE_PROMPT_LINES"),
+                      ("silence_farewell_lines", "DEFAULT_SILENCE_FAREWELL_LINES")):
         v = data.get(key)
         if isinstance(v, list) and any(str(x).strip() for x in v):
             globals()[name] = [str(x) for x in v if str(x).strip()]
@@ -171,6 +182,9 @@ class Settings:
     notice_turn: int = 0       # 必ず締めくくる往復の何往復前に「最後にひとつ聞いても」と予告するか（0で使わない、1で直前）
     random_seed: str = ""      # 返し方の選択・締めくくりの勧めの乱数の種（空なら固定しない）
     idle_reset_sec: int = 90   # この秒数話しかけられなければ、会話をリセット（0で無効）
+    # 無言のとき（常に聞くモードだけ）：AIが質問を言い終えてから、この秒数話しかけられなければ、定型文で1回だけ聞き直す
+    silence_prompt_sec: int = 0      # 0で使わない
+    silence_farewell_sec: int = 0    # 聞き直したあと、さらにこの秒数黙っていたら、定型文で別れを言って会話を終える（0で使わない）
     short_reply_chars: int = 6  # これ以下の文字数の返事を「短い返事」とみなす
     short_reply_count: int = 2  # 締めくくってよい往復以降、短い返事がこの回数続いたら締めくくる（0で無効）
     end_words: list[str] = field(default_factory=lambda: list(DEFAULT_END_WORDS))  # 別れの言葉
@@ -178,6 +192,8 @@ class Settings:
     # うまく返せないときの言葉（LLMを通さず、この中から選んで話す）
     unknown_lines: list[str] = field(default_factory=lambda: list(DEFAULT_UNKNOWN_LINES))  # 返事が得られなかったとき
     rest_lines: list[str] = field(default_factory=lambda: list(DEFAULT_REST_LINES))        # サーバーにつながらないとき
+    silence_prompt_lines: list[str] = field(default_factory=lambda: list(DEFAULT_SILENCE_PROMPT_LINES))      # 無言：聞き直す
+    silence_farewell_lines: list[str] = field(default_factory=lambda: list(DEFAULT_SILENCE_FAREWELL_LINES))  # 無言：お別れ
 
     # 身振りタグ [gesture:名前] として認める名前
     gestures: list[str] = field(default_factory=lambda: ["idle", "talk", "think", "open_arms"])
