@@ -1,0 +1,15 @@
+#!/bin/bash
+# Dock からクリック1回で ai_dialogue のサーバーを止める（macOS）。
+# 止め方は stop.command と同じ（8000番の「python -m app.server」だけを止める。AivisSpeech は止めない）。
+# ウィンドウは開かず、終わったら通知で知らせる。このアプリは ai_dialogue のフォルダの中に置いたまま使う。
+
+DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
+notify() {
+  osascript -e "display notification \"$1\" with title \"AI対話\"" >/dev/null 2>&1
+}
+if [ ! -f "$DIR/stop.command" ]; then
+  notify "止められませんでした。このアプリは ai_dialogue のフォルダの中に置いてください。"
+  exit 1
+fi
+MSG=$(STOP_NO_PAUSE=1 /bin/bash "$DIR/stop.command" 2>&1 | tail -n 1)
+notify "${MSG:-止めました。}"

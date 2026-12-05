@@ -42,12 +42,12 @@
 | 操作 | 使うもの |
 |---|---|
 | 起動 | `AI対話を起動.app` か `start.command` をダブルクリック |
-| 停止 | `stop.command` をダブルクリック（または、起動したターミナルで Ctrl-C） |
+| 停止 | `AI対話を停止.app` か `stop.command` をダブルクリック（または、起動したターミナルで Ctrl-C） |
 
 - 起動すると、次の順に進みます：uv があるか確かめる（無ければ入れ方を出して終わる）→ AivisSpeech が入っていれば裏で起動 → `uv sync` → サーバー起動 → ブラウザで http://localhost:8000 を開く。すでに動いていれば、ブラウザで開くだけです。
-- `AI対話を起動.app` は Dock にドラッグしておくと、クリック1回で起動できます（ai_dialogue のフォルダの中に置いたまま使う）。
+- `AI対話を起動.app` と `AI対話を停止.app` は Dock にドラッグしておくと、クリック1回で起動・停止できます（どちらも ai_dialogue のフォルダの中に置いたまま使う）。`AI対話を停止.app` はウィンドウを開かずに止め、終わったら通知で知らせます。
 - 初めて開くとき、macOS の確認が出ることがあります。「開く」を選んでください（「開発元を確認できない」と出たら、右クリック →「開く」）。
-- `stop.command` は、8000番で動いているこのサーバーだけを止めます。AivisSpeech は止めません。
+- `stop.command` と `AI対話を停止.app` は、8000番で動いているこのサーバーだけを止めます。AivisSpeech は止めません。ふつうの止め方（Ctrl-C と同じ）で止まらないときは、強制的に止めます（最大で十数秒）。
 
 ### 人格の設定（persona.json）
 
@@ -333,6 +333,7 @@ persona.example.json  人格の設定の見本（コピーして persona.json �
 LICENSE          このリポジトリのライセンス（MIT）
 THIRD_PARTY_NOTICES.md  同梱している第三者のコードの著作権表示と許諾表示
 AI対話を起動.app  Dock に置ける起動用のアプリ（start.command を開くだけ。macOS）
+AI対話を停止.app  Dock に置ける停止用のアプリ（stop.command と同じ止め方で、通知で知らせる。macOS）
 start.command    ダブルクリックで起動（uv sync → サーバー起動 → ブラウザで開く。macOS・Linux）
 stop.command     ダブルクリックでサーバーを止める（macOS・Linux）
 start.bat / stop.bat  Windows 用の起動・停止

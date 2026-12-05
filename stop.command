@@ -25,11 +25,16 @@ else
   done
   if curl -s -m 1 -o /dev/null http://127.0.0.1:8000/; then
     echo "まだ止まらないので、強制的に止めます。"
-    kill $TARGET
+    kill $TARGET 2>/dev/null
+    sleep 2
+    kill -9 $TARGET 2>/dev/null  # それでも残っていれば、確実に止める
   fi
   echo "止めました。"
 fi
 
-echo
-read -r -t 5 -p "このウィンドウは5秒で閉じられます（Enterキーですぐ閉じる）" _
-echo
+# AI対話を停止.app から呼ばれたとき（STOP_NO_PAUSE=1）は、待たずに終わる（最後の行が通知に出る）
+if [ -z "$STOP_NO_PAUSE" ]; then
+  echo
+  read -r -t 5 -p "このウィンドウは5秒で閉じられます（Enterキーですぐ閉じる）" _
+  echo
+fi
