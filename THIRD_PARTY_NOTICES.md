@@ -16,6 +16,7 @@
 
 | もの | 理由と入手のしかた |
 |---|---|
+| MediaPipe Tasks Vision 1.5.0（`@mediapipe/tasks-vision`）と、顔・手のモデル（`face_landmarker.task`・`hand_landmarker.task`） | Apache License 2.0（Copyright Google LLC）。約 25MB あるので、リポジトリには入れていない（`.gitignore` で `static/vendor/mediapipe/` を除いている）。コンソールでカメラをオンにしたときに、`app/vision_assets.py` が npm と Google のモデル置き場から決まった版をダウンロードし、SHA-256 で中身を確かめて置く。ライセンスの全文は、パッケージの `LICENSE` を `static/vendor/mediapipe/LICENSE` に一緒に置く。 |
 | Mixamo の動き（FBX ファイル） | Adobe の Mixamo の条件で、ダウンロードした元のファイルを配布することはできないため、リポジトリに入れていない（`.gitignore` で `motions/` の FBX を除いている）。各自の Adobe ID で Mixamo からダウンロードして `motions/` に置く（README の「Mixamo の動き」）。条件は Adobe のサイトで最新のものを確かめること。 |
 
 ---

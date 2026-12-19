@@ -29,9 +29,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import llm as llm_mod
+from . import vision_assets
 from .asr import LANGUAGE_CHOICES, LOCAL_ASR_CHOICES, OPENAI_ASR_CHOICES
 from .avatar_config import AVATAR_DEFAULTS, GESTURE_NAMES, AvatarSettings
-from .director import GREET_PLACEHOLDER, Director, strip_directives, user_with
+from .director import (EXPRESSION_NOTES, GREET_PLACEHOLDER, WAVE_NOTE, Director, strip_directives, user_with,
+                       with_notes)
 from .gestures import GestureCues
 from .motions import MOTIONS_DIR, once_names, read_motions, status_text as motions_status_text
 from .llm import LLMConnectionError
@@ -77,6 +79,13 @@ class State:
         self.greet_auto = False                      # いまの声かけは「自動で呼びかけ」か（だれもいないかもしれない）
         self.prompt_checked = ""                     # 置き換え忘れの {…} を確かめ済みのシステムプロンプト
         self.motions_logged = ""                     # 画面から届いた Mixamo の読み込み結果（同じものは1回だけログに出す）
+        # カメラ（音の担当の画面が、表情と手を見て知らせてくる）
+        self.vision: dict = {}                       # 最後に届いた様子 {face, hands, expression, recent, scores, t}
+        self.vision_on = False                       # 画面がカメラを開いているか
+        self.vision_error = ""                       # カメラや部品が使えなかった理由
+        self.vision_fetching = False                 # 部品をダウンロード中
+        self.vision_reacted: dict[str, float] = {}   # 身振りで反応した時刻（続けて反応しすぎないように）
+        self.greet_notes: list[str] = []             # 次の声かけの指示に添える様子（手を振ってくれた など）
         BGM_DIR.mkdir(exist_ok=True)
         if self.settings.sync_bgm():                 # bgm/ の中身に並びを合わせる
             self.settings.save()
@@ -154,7 +163,8 @@ MIC_FIELDS = ("mic_mode", "vad_level_db", "vad_min_db", "vad_silence_ms", "vad_m
 def display_settings() -> dict:
     s = S.settings
     return {"type": "display", "text_fluid": s.text_fluid, "text_settle_ms": s.text_settle_ms,
-            "mic": {k: getattr(s, k) for k in MIC_FIELDS}}
+            "mic": {k: getattr(s, k) for k in MIC_FIELDS},
+            "camera": {"enabled": s.camera_enabled, "ready": vision_assets.ready()}}
 
 
 def bgm_msg() -> dict:
@@ -370,7 +380,9 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
         await check_placeholders(prompt)
         if greet:
             directive, closing = S.director.greeting(s), False
-            await log("director", "呼びかけ（往復数に含めない）")
+            notes, S.greet_notes = S.greet_notes + camera_notes(s), []
+            directive = with_notes(directive, notes)
+            await log("director", "呼びかけ（往復数に含めない）" + (f"／カメラ：{'、'.join(notes)}" if notes else ""))
             messages = [{"role": "system", "content": prompt},
                         {"role": "user", "content": user_with(GREET_PLACEHOLDER, directive)}]
         else:
@@ -378,7 +390,9 @@ async def run_turn(text: str | None, audio: bytes | None, stop: threading.Event,
             if seed_note:
                 await log("director", seed_note)
             directive, closing, note = S.director.plan(text, s, greeted=S.greeting is not None)
-            await log("director", f"{S.director.turns}往復目：{note}")
+            notes = camera_notes(s)
+            directive = with_notes(directive, notes)
+            await log("director", f"{S.director.turns}往復目：{note}" + (f"／カメラ：{'、'.join(notes)}" if notes else ""))
             n = max(0, s.history_turns) * 2
             # システムプロンプトは、会話の途中も来場者が替わっても毎回同じ文字列にする（プロンプトキャッシュが効くように）。
             # AIから声をかけたときは、そのあいさつが履歴の先頭に assistant の発言として入っている
@@ -664,11 +678,101 @@ async def end_session(why: str, silent: bool = False) -> None:
     S.history.clear()
     S.director.reset()
     S.greeting = None
+    S.greet_notes = []
     clear_silence()
     S.last_activity = time.time()
     await log("system", f"会話を終了（{why}）")
     await to_displays({"type": "session_end", "silent": silent})
     await push_status()
+
+
+# ---------------------------------------------------------------- カメラ（表情と手を振るしぐさ）
+
+VISION_FRESH_SEC = 3.0     # これより古い様子は使わない（カメラが止まった・画面が閉じたなど）
+WAVE_REACT_SEC = 4.0       # 手を振られて振り返したあと、次に振り返すまでの間
+SMILE_REACT_SEC = 10.0     # 笑顔にうなずいたあと、次にうなずくまでの間
+
+
+def vision_fresh() -> dict | None:
+    v = S.vision
+    if S.settings.camera_enabled and S.vision_on and v and time.time() - v.get("t", 0) < VISION_FRESH_SEC:
+        return v
+    return None
+
+
+def camera_notes(s: Settings) -> list[str]:
+    """LLMに伝える相手の様子（最近いちばん多かった表情）。ふつうの顔や、顔が見えないときは伝えない"""
+    v = vision_fresh()
+    if not s.camera_expression_llm or not v or not v.get("face"):
+        return []
+    note = EXPRESSION_NOTES.get(v.get("recent") or "")
+    return [note] if note else []
+
+
+async def ensure_vision_assets() -> None:
+    """カメラがオンで部品が足りなければ、ダウンロードする（ほかの処理は止めない）。そろったら画面に知らせる"""
+    if not S.settings.camera_enabled or S.vision_fetching or vision_assets.ready():
+        return
+    S.vision_fetching = True
+    loop = asyncio.get_running_loop()
+
+    def say(text: str) -> None:
+        asyncio.run_coroutine_threadsafe(log("system", text), loop)
+
+    await _send_all(S.consoles, await console_state())
+    try:
+        await loop.run_in_executor(None, vision_assets.fetch, say)
+    except Exception as e:
+        await log("error", f"カメラの部品をダウンロードできませんでした（ネットにつながっているときに、もう一度オンにしてください）: {e}")
+    finally:
+        S.vision_fetching = False
+    await to_displays(display_settings())
+    await _send_all(S.consoles, await console_state())
+
+
+async def react_gesture(cue: str, why: str, wait: float) -> None:
+    """カメラで見たことに、アバターの身振りですぐ反応する（返事の処理中はしない。続けて反応しすぎない）"""
+    a = S.avatar
+    name = a[cue]
+    if not name or not a["auto_gestures"] or S.busy or name not in usable_gestures():
+        return
+    now = time.time()
+    if now - S.vision_reacted.get(cue, 0) < wait:
+        return
+    S.vision_reacted[cue] = now
+    await to_displays({"type": "avatar_gesture", "name": name})
+    await log("gesture", f"{name}（{why}）", gesture=name, why=why)
+
+
+async def on_vision_event(event: str) -> None:
+    """音の担当の画面から届いた、カメラのできごと（wave＝手を振った / smile＝笑顔になった）"""
+    s = S.settings
+    if not s.camera_enabled:
+        return
+    if event == "wave":
+        S.last_activity = time.time()
+        if s.camera_wave_greet and s.greet_mode != "off" and can_greet():
+            S.greet_notes = [WAVE_NOTE]
+            await maybe_greet("手を振られた")  # 最初の文で、声かけの身振り（cue_greet）もする
+        else:
+            await log("camera", "手を振られた")
+            await react_gesture("cue_waved", "カメラ：手を振られた", WAVE_REACT_SEC)
+    elif event == "smile":
+        await react_gesture("cue_smile", "カメラ：笑顔", SMILE_REACT_SEC)
+
+
+async def on_vision_status(msg: dict) -> None:
+    """画面がカメラを開いた・閉じた・使えなかった"""
+    on, err = bool(msg.get("on")), str(msg.get("error") or "")
+    if on != S.vision_on or err != S.vision_error:
+        if err:
+            await log("error", err)
+        elif on != S.vision_on:
+            await log("camera", "カメラで見始めた（音の担当の画面）" if on else "カメラを止めた")
+    S.vision_on, S.vision_error = on, err
+    if not on:
+        S.vision = {}
+    await _send_all(S.consoles, await console_state())
 
 
 # ---------------------------------------------------------------- FastAPI
@@ -685,6 +789,7 @@ async def lifespan(app: FastAPI):
     loads = asyncio.create_task(startup_loads())
     S.tts.aivis_alive(S.settings, force=True)
     await log("system", motions_status_text())
+    vision_task = asyncio.create_task(ensure_vision_assets())  # カメラがオンで部品が足りなければダウンロード
 
     async def ticker():
         n = 0
@@ -715,6 +820,7 @@ async def lifespan(app: FastAPI):
     yield
     tick.cancel()
     loads.cancel()
+    vision_task.cancel()
     if S.turn_stop:
         S.turn_stop.set()
 
@@ -723,8 +829,12 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/")
-async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+async def index(request: Request):
+    # 対話画面からの通信は、このサーバーだけに限る。カメラの部品（MediaPipe）は、使い方の統計を
+    # Google へ送ろうとするので、それを止める（映像そのものは、もとから送らない）
+    host = request.headers.get("host", "")
+    csp = f"connect-src 'self' ws://{host} wss://{host} blob: data:" if host else "connect-src 'self' blob: data:"
+    return FileResponse(STATIC_DIR / "index.html", headers={"Content-Security-Policy": csp})
 
 
 @app.get("/console")
@@ -846,6 +956,14 @@ async def ws_display(ws: WebSocket):
                 await _send_all(S.consoles, {"type": "mic_level", **{k: msg.get(k) for k in ("db", "floor", "thr", "speaking", "paused")}})
             elif msg.get("type") == "motions_status":
                 await log_motions_status(msg)
+            elif msg.get("type") == "vision" and ws is S.audio_owner:
+                # カメラの様子（顔・表情・手の数）。コンソールにも表示する
+                S.vision = {k: msg.get(k) for k in ("face", "hands", "expression", "recent", "scores", "fps")} | {"t": time.time()}
+                await _send_all(S.consoles, {"type": "vision", **S.vision})
+            elif msg.get("type") == "vision_status" and ws is S.audio_owner:
+                await on_vision_status(msg)
+            elif msg.get("type") == "vision_event" and ws is S.audio_owner:
+                await on_vision_event(str(msg.get("event")))
             elif msg.get("type") == "played" and ws is S.audio_owner:
                 on_played()  # AIの話を最後まで再生した（無言の時間を、ここから数える）
             elif msg.get("type") == "bgm_now" and ws is S.audio_owner:
@@ -862,6 +980,8 @@ async def ws_display(ws: WebSocket):
     finally:
         S.displays.discard(ws)
         if S.audio_owner is ws:
+            if S.vision_on:
+                await on_vision_status({"on": False})  # 次の音の担当の画面が、カメラを開き直す
             await set_audio_owner(next(iter(S.displays), None))
         await push_status()
 
@@ -910,6 +1030,8 @@ async def console_state() -> dict:
         "llm_gestures": llm_gestures(S.settings),       # いま {身振りの一覧} に入る名前
         "persona_file": PERSONA_PATH.name,
         "persona_exists": PERSONA_PATH.exists(),
+        "camera": {"ready": vision_assets.ready(), "fetching": S.vision_fetching, "on": S.vision_on,
+                   "error": S.vision_error},
     }
 
 
@@ -937,6 +1059,8 @@ async def settings_changed(changed: list[str], old_llm: str) -> None:
             await to_displays(bgm_msg())
     if "asr_model" in changed:
         asyncio.create_task(load_asr())
+    if "camera_enabled" in changed:
+        asyncio.create_task(ensure_vision_assets())
     if S.settings.llm != old_llm:
         if S.turn_stop:
             S.turn_stop.set()

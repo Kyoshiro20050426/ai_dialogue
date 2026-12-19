@@ -174,6 +174,11 @@ class Settings:
     vad_max_sec: int = 20          # 1回の発言の長さの上限（超えたらそこで送る）
     vad_barge_in: bool = False     # AIが話している間も聞く（割り込み）。オフならAIの声を拾わない
 
+    # カメラ（音の担当の対話画面だけが開く。映像は送らず、表情の名前と「手を振った」だけがサーバーに届く）
+    camera_enabled: bool = False        # カメラで表情と手を振るしぐさを見る（初めてオンにしたとき、部品をダウンロードする）
+    camera_wave_greet: bool = True      # 待機中に手を振られたら、AIから声をかける（「AIから声をかける」が「しない」なら声はかけない）
+    camera_expression_llm: bool = True  # 相手の表情（笑顔・驚き・むずかしい顔）を、その回の指示に添えてLLMに伝える
+
     # 音声合成： "auto"（AivisSpeech→だめならsay） / "aivis" / "say"
     tts_engine: str = "auto"
     aivis_url: str = "http://127.0.0.1:10101"

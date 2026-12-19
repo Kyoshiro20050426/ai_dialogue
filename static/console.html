@@ -231,6 +231,16 @@
       </section>
 
       <section style="margin-top:16px">
+        <h2>カメラ（表情と手を振るしぐさ）</h2>
+        <label class="check"><input type="checkbox" id="camera_enabled"> カメラを使う（音の担当の対話画面が、このMacのカメラを開く）</label>
+        <label class="check"><input type="checkbox" id="camera_wave_greet"> 待機中に手を振られたら、AIから声をかける</label>
+        <label class="check"><input type="checkbox" id="camera_expression_llm"> 相手の表情（笑顔・驚き・むずかしい顔）を、LLMに伝える</label>
+        <p class="note" id="cameraInfo">カメラ：オフ</p>
+        <p class="note" id="visionLive"></p>
+        <p class="note">映像はブラウザの中だけで調べ、どこにも送りません（録画もしません）。サーバーに届くのは「顔があるか・表情の名前と点数・手の数・手を振った」だけです。初めてオンにしたときに、表情と手を見る部品（MediaPipe、約 25MB）をダウンロードします（ネットにつながっている必要があります。そろえば、以後はオフラインでも動きます）。手を振ったときの声かけは、「AIから声をかける」が「しない」のときは働きません。手を振られたとき・笑顔のときの身振りは、アバター用コンソールの「きっかけと身振り」で選びます。</p>
+      </section>
+
+      <section style="margin-top:16px">
         <h2>音声合成</h2>
         <div class="row">
           <div><label for="tts_engine">エンジン</label>

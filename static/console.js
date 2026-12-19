@@ -8,7 +8,7 @@ const FIELDS = ["system_prompt", "temperature", "top_p", "top_k", "max_new_token
                 "opening_question", "greet_mode", "greet_delay_sec",
                 "asr_model", "asr_language", "mic_mode", "vad_silence_ms", "vad_min_speech_ms", "vad_max_sec"];
 // リストの設定（画面では改行や読点で区切った文字列）
-const BOOL_FIELDS = ["turn_directives", "vad_barge_in"];
+const BOOL_FIELDS = ["turn_directives", "vad_barge_in", "camera_enabled", "camera_wave_greet", "camera_expression_llm"];
 const LIST_FIELDS = { question_styles: "\n", end_words: "、", unknown_lines: "\n", rest_lines: "\n",
                       silence_prompt_lines: "\n", silence_farewell_lines: "\n", banned_words: "\n", gestures: "、" };
 const KEY_FIELDS = { gemini: "gemini_api_key", openai: "openai_api_key", ollama: "ollama_api_key" };
@@ -29,6 +29,7 @@ function onMessage(m) {
   else if (m.type === "log") addLog(m);
   else if (m.type === "bgm_now") showBgmNow(m);
   else if (m.type === "mic_level") showMicLevel(m);
+  else if (m.type === "vision") showVision(m);
   else if (m.type === "api_test") {
     const r = $(`res_${m.kind}`);
     r.className = "res " + (m.ok ? "ok" : "ng");
@@ -60,6 +61,7 @@ function applyState(m) {
   }
   $("vadBox").style.opacity = s.mic_mode === "always" ? 1 : 0.45;
   for (const f of BOOL_FIELDS) $(f).checked = !!s[f];
+  showCamera(s, m.camera ?? {});
   for (const [f, sep] of Object.entries(LIST_FIELDS))
     if (document.activeElement !== $(f)) $(f).value = (s[f] ?? []).join(sep);
   $("llmGestures").textContent = (m.llm_gestures ?? []).join("、") || "なし";
@@ -161,6 +163,31 @@ $("mic_mode").onchange = (e) => {
   send({ type: "update", settings: { mic_mode: e.target.value } });
 };
 $("vad_barge_in").onchange = (e) => send({ type: "update", settings: { vad_barge_in: e.target.checked } });
+// ------------------------------------------------------------ カメラ
+for (const f of ["camera_enabled", "camera_wave_greet", "camera_expression_llm"])
+  $(f).onchange = (e) => send({ type: "update", settings: { [f]: e.target.checked } });
+const EXPR = { smile: "笑顔", surprised: "驚き", frown: "むずかしい顔", neutral: "ふつう" };
+function showCamera(s, c) {
+  let text = "カメラ：オフ";
+  if (s.camera_enabled) {
+    if (c.fetching) text = "カメラ：部品をダウンロード中…（ログに進み具合が出ます）";
+    else if (!c.ready) text = "カメラ：部品がそろっていません（ログを確認し、ネットにつないで、もう一度オンにしてください）";
+    else if (c.error) text = `カメラ：使えません（${c.error}）`;
+    else if (c.on) text = "カメラ：見ています（音の担当の対話画面）";
+    else text = "カメラ：対話画面を待っています（対話画面を開くと、カメラを使ってよいか聞かれます）";
+  }
+  $("cameraInfo").textContent = text;
+  $("camera_wave_greet").disabled = $("camera_expression_llm").disabled = !s.camera_enabled;
+  if (!c.on) $("visionLive").textContent = "";
+}
+// カメラの様子（0.5秒ごと）。点数は 0〜1（しきい値は static/vision_logic.js）
+function showVision(v) {
+  const rate = v.fps != null ? `　（1秒に ${v.fps} 回${v.fps < 8 ? "：少ないので、手を振っても気づきにくい" : ""}）` : "";
+  if (!v.face && !v.hands) { $("visionLive").textContent = "だれも見えていません" + rate; return; }
+  const sc = v.scores ? `（笑顔 ${v.scores.smile.toFixed(2)}／驚き ${v.scores.surprised.toFixed(2)}／むずかしい顔 ${v.scores.frown.toFixed(2)}）` : "";
+  const face = v.face ? `顔：あり　表情：${EXPR[v.expression] ?? "-"}${sc}　最近の表情：${EXPR[v.recent] ?? "-"}` : "顔：なし";
+  $("visionLive").textContent = `${face}　手：${v.hands}${rate}`;
+}
 for (const f of ["vad_level_db", "vad_min_db"])
   $(f).oninput = (e) => {
     $(`${f}_v`).textContent = `${e.target.value} dB`;

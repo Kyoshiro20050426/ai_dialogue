@@ -53,6 +53,8 @@ AVATAR_DEFAULTS: dict = {
     "cue_unknown": "shrug",       # 代わりの言葉「分からない」系
     "cue_rest": "hand_to_head",   # 代わりの言葉「休ませて」系
     "cue_farewell": "bow",        # 会話の締めくくり（画面側で、話し終えたときにする）
+    "cue_waved": "wave",          # カメラ：手を振られた（会話中など、声をかけないとき。すぐ振り返す）
+    "cue_smile": "nod",           # カメラ：相手が笑顔になった（返事の処理中でなければ、すぐうなずく）
 }
 
 

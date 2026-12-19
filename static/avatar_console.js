@@ -41,6 +41,8 @@ const CUES = [
   ["cue_unknown", "代わりの言葉「ちょっと分からないな」系", "select"],
   ["cue_rest", "代わりの言葉「頭が痛いから少し休ませて」系", "select"],
   ["cue_farewell", "会話の締めくくり（話し終えたあと）", "select"],
+  ["cue_waved", "カメラ：手を振られた（声をかけないとき）", "select"],
+  ["cue_smile", "カメラ：相手が笑顔になった", "select"],
 ];
 const APPLY_ON_CHANGE = new Set(["count"]); // 作り直しが重いものは、指を離したときだけ
 

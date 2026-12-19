@@ -2,6 +2,7 @@ import { bus } from "./bus.js";
 import { FluidText } from "./textfx.js";
 import { Bgm } from "./bgm.js";
 import { VoiceListener } from "./vad.js";
+import { VisionWatcher } from "./vision.js";
 
 const $ = (id) => document.getElementById(id);
 const fx = new FluidText($("textfx"), $("line"));
@@ -70,6 +71,9 @@ function audio() {
 }
 // 背景のBGM（音の担当の画面だけが鳴らす。曲名は右上に出す）
 const bgm = new Bgm({ getCtx: audio, bus, send, captionEl: $("bgm-caption") });
+// カメラで表情と手を振るしぐさを見る（コンソールでオンにしたとき、音の担当の画面だけ）
+const vision = new VisionWatcher({ send, onError: (text) => setHint(text, 5000) });
+window.aiVision = vision; // デバッグ用：aiVision.last（顔・表情の点数・手の数）、aiVision.fps
 
 // ブラウザは操作が無いと音を出せないので、最初のクリック／キーで準備する
 let unlocked = false;
@@ -237,6 +241,7 @@ function onMessage(m) {
       audioOwner = !!m.you;
       if (outGain) outGain.gain.value = audioOwner ? 1 : 0;
       bgm.setOwner(audioOwner);
+      vision.setOwner(audioOwner);
       setHint(audioOwner ? "" : "この画面は音を鳴らしません（ほかの画面が鳴らしています）", audioOwner ? 0 : 4000);
       applyMicMode(); // 常に聞くモードなら「画面をクリックすると、聞き始めます」を出す（上の setHint より後に）
       break;
@@ -248,6 +253,7 @@ function onMessage(m) {
         listener.setConfig(m.mic);
         applyMicMode();
       }
+      if (m.camera) vision.setConfig(m.camera);
       break;
     case "bgm": // BGMの曲の並び・音量など（コンソールで変える）
       bgm.setConfig(m);

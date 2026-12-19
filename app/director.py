@@ -183,6 +183,23 @@ class Director:
         return min(2, int(r * 3))
 
 
+# カメラで見た相手の様子（static/vision.js が表情を決め、サーバーがその回の指示に添える）
+EXPRESSION_NOTES = {
+    "smile": "相手はにこにこしている",
+    "surprised": "相手は驚いた顔をしている",
+    "frown": "相手は少しむずかしい顔をしている",
+}
+WAVE_NOTE = "相手は手を振ってくれている"
+
+
+def with_notes(directive: str, notes: list[str]) -> str:
+    """指示に、カメラで見た相手の様子を足す。様子そのものを毎回言葉にしないように、調子に生かすよう添える"""
+    if not notes:
+        return directive
+    extra = "。".join(notes) + "。その様子に合った調子で返す（様子のことを毎回は言葉にしない）"
+    return f"{directive.rstrip('。')}。{extra}" if directive else extra
+
+
 def user_with(text: str, directive: str) -> str:
     """今回の指示は、相手の発言のすぐ後ろに付ける（小さいモデルは最後の指示ほどよく守る）。
     履歴には付けない元の発言だけを残す。相手の発言は、先に strip_directives() を通しておく。"""

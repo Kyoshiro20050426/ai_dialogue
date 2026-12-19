@@ -40,3 +40,6 @@ motions/*
 !motions/motions.json
 *.fbx
 *.FBX
+
+# カメラで表情と手を見る部品（MediaPipe。約 25MB。カメラをオンにしたときに app/vision_assets.py がダウンロードする）
+static/vendor/mediapipe/
