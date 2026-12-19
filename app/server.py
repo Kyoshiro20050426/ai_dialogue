@@ -4,7 +4,8 @@
   コンソール           http://localhost:8000/console
   アバター用コンソール http://localhost:8000/avatar-console
 
-起動： uv run python -m app.server [--llm local:Qwen/Qwen3-1.7B] [--port 8000]
+起動： uv run python -m app.server [--llm local:Qwen/Qwen3-1.7B] [--port 8000] [--no-tailscale]
+（同じ Tailscale のネットワークのタブレットなどからも、コンソールを開ける。app/remote_access.py）
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import llm as llm_mod
 from . import vision_assets
+from .remote_access import AccessGuard, TailscaleListener
 from .asr import LANGUAGE_CHOICES, LOCAL_ASR_CHOICES, OPENAI_ASR_CHOICES
 from .avatar_config import AVATAR_DEFAULTS, GESTURE_NAMES, AvatarSettings
 from .director import (EXPRESSION_NOTES, GREET_PLACEHOLDER, WAVE_NOTE, Director, strip_directives, user_with,
@@ -86,6 +88,8 @@ class State:
         self.vision_fetching = False                 # 部品をダウンロード中
         self.vision_reacted: dict[str, float] = {}   # 身振りで反応した時刻（続けて反応しすぎないように）
         self.greet_notes: list[str] = []             # 次の声かけの指示に添える様子（手を振ってくれた など）
+        self.port = 8000                             # 待ち受けるポート（main() で決める）
+        self.tailscale = False                       # Tailscale のアドレスでも待ち受けるか（main() で決める）
         BGM_DIR.mkdir(exist_ok=True)
         if self.settings.sync_bgm():                 # bgm/ の中身に並びを合わせる
             self.settings.save()
@@ -790,6 +794,9 @@ async def lifespan(app: FastAPI):
     S.tts.aivis_alive(S.settings, force=True)
     await log("system", motions_status_text())
     vision_task = asyncio.create_task(ensure_vision_assets())  # カメラがオンで部品が足りなければダウンロード
+    # 同じ Tailscale のネットワークのタブレットなどから、コンソールを開けるように（app/remote_access.py）
+    ts = TailscaleListener(app, S.port, log) if S.tailscale else None
+    ts_task = asyncio.create_task(ts.run()) if ts else None
 
     async def ticker():
         n = 0
@@ -821,11 +828,16 @@ async def lifespan(app: FastAPI):
     tick.cancel()
     loads.cancel()
     vision_task.cancel()
+    if ts:
+        ts_task.cancel()
+        await ts.stop()
     if S.turn_stop:
         S.turn_stop.set()
 
 
 app = FastAPI(lifespan=lifespan)
+# このMacの中と、同じ Tailscale のネットワークからの接続だけを通す（ほかの機器からは、コンソールまわりだけ）
+app.add_middleware(AccessGuard)
 
 
 @app.get("/")
@@ -1182,12 +1194,19 @@ def main() -> None:
     ap.add_argument("--llm", help='例: "local:Qwen/Qwen3-1.7B" / "gemini:gemini-flash-latest"')
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--no-tailscale", action="store_true",
+                    help="同じ Tailscale のネットワークの機器から、コンソールを開けないようにする")
     a = ap.parse_args()
+    S.port = a.port
+    S.tailscale = not a.no_tailscale and a.host in ("127.0.0.1", "localhost")
     sys.stdout.reconfigure(line_buffering=True)  # ログをすぐ出す
     if a.llm:
         S.settings.llm = a.llm
     print("\n  対話画面   : http://localhost:%d/" % a.port)
-    print("  コンソール : http://localhost:%d/console   （対話画面で Ctrl+. でも開く）\n" % a.port)
+    print("  コンソール : http://localhost:%d/console   （対話画面で Ctrl+. でも開く）" % a.port)
+    if S.tailscale:
+        print("  タブレット : 同じ Tailscale のネットワークから、このMacの名前（または Tailscale のアドレス）の /console")
+    print()
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
 
 
