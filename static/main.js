@@ -41,6 +41,7 @@ function connect() {
     if (motionsStatus) send({ type: "motions_status", ...motionsStatus });
   };
   ws.onclose = () => {
+    setWaitingReply(false); // 返事は来ないので、聞き取りに戻る
     setHint("接続が切れました。再接続しています…");
     setTimeout(connect, retry);
     retry = Math.min(retry * 2, 5000);
@@ -126,6 +127,7 @@ async function playNext() {
   }
   if (item.type === "done") {
     if (speaking) { speaking = false; bus.emit("speaking-end"); }
+    setWaitingReply(false); // 返事を最後まで話し終えた：聞き取りを再開する
     fx.setWaiting(false);
     state = "idle";
     bus.emit("idle");
@@ -199,6 +201,7 @@ let state = "idle"; // idle | listening | transcribing | thinking | speaking
 function onMessage(m) {
   switch (m.type) {
     case "transcribing":
+      setWaitingReply(true);
       state = "transcribing";
       fx.setWaiting(true);
       bus.emit("transcribing");
@@ -211,12 +214,14 @@ function onMessage(m) {
         bus.emit("user-text", { text: m.text });
       } else {
         fx.setWaiting(false); // 聞き取れなかったときは、前の表示をそのまま残す
+        setWaitingReply(false);
         setHint("聞き取れませんでした", 2500);
         state = "idle";
         bus.emit("idle");
       }
       break;
     case "thinking":
+      setWaitingReply(true);
       state = "thinking";
       fx.setWaiting(true);
       bus.emit("thinking");
@@ -229,10 +234,12 @@ function onMessage(m) {
       break;
     case "interrupt":
       stopPlayback();
+      setWaitingReply(false);
       state = "idle";
       break;
     case "reset":
       stopPlayback();
+      setWaitingReply(false);
       fx.clear();
       state = "idle";
       bus.emit("reset");
@@ -251,6 +258,7 @@ function onMessage(m) {
       if (m.mic) {
         micCfg = m.mic;
         listener.setConfig(m.mic);
+        updateMicPause(); // 割り込みの設定が、話している途中で変わったとき
         applyMicMode();
       }
       if (m.camera) vision.setConfig(m.camera);
@@ -274,6 +282,7 @@ function onMessage(m) {
     case "error":
       setHint(m.text, 4000);
       fx.setWaiting(false);
+      setWaitingReply(false);
       state = "idle";
       bus.emit("idle");
       break;
@@ -440,6 +449,7 @@ const listener = new VoiceListener({
     bus.emit("listening", { on: true });
   },
   onEnd(b64) {
+    setWaitingReply(true); // 話し終えた：AIが考えて話し終えるまで、マイクの音を拾わない
     state = "transcribing";
     document.body.classList.remove("recording");
     bus.emit("listening", { on: false });
@@ -456,9 +466,24 @@ const listener = new VoiceListener({
   },
 });
 window.aiMic = listener; // デバッグ用（aiMic.floor など）
-// AIが話している間は聞かない（割り込みの設定がオフのとき）
-bus.on("speaking-start", () => listener.setPaused(!micCfg.vad_barge_in));
-bus.on("speaking-end", () => listener.setPaused(false));
+// 聞かないとき：
+//   ・AIが考えている間（話し終えてから、AIが話し始めるまで。割り込みの設定によらない）
+//   ・AIが話している間（割り込みの設定がオフのとき）
+let waitingReply = false, aiSpeaking = false, waitTimer;
+const WAIT_LIMIT_MS = 60000; // 返事が来ないまま、これだけたったら聞き取りに戻る（念のため）
+function updateMicPause() {
+  listener.setPaused(waitingReply || (aiSpeaking && !micCfg.vad_barge_in));
+}
+function setWaitingReply(on) {
+  clearTimeout(waitTimer);
+  if (on) waitTimer = setTimeout(() => setWaitingReply(false), WAIT_LIMIT_MS);
+  if (on === waitingReply) return;
+  waitingReply = on;
+  updateMicPause();
+}
+// 話し始めたら「考えている間」は終わり。そこからは割り込みの設定に従う（オフなら、話し終えるまで聞かない）
+bus.on("speaking-start", () => { aiSpeaking = true; waitingReply = false; clearTimeout(waitTimer); updateMicPause(); });
+bus.on("speaking-end", () => { aiSpeaking = false; updateMicPause(); });
 
 async function applyMicMode() {
   const always = micCfg.mic_mode === "always";

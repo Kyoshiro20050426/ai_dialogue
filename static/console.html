@@ -221,7 +221,7 @@
             <div><label for="vad_min_speech_ms">これより短い音は送らない（ms）</label><input id="vad_min_speech_ms" type="number" min="0" max="3000" step="50"></div>
             <div><label for="vad_max_sec">1回の発言の上限（秒）</label><input id="vad_max_sec" type="number" min="3" max="120" step="1"></div>
           </div>
-          <label class="check"><input type="checkbox" id="vad_barge_in"> AIが話している間も聞く（話しかけると割り込む。オフならAIの声を拾わない）</label>
+          <label class="check"><input type="checkbox" id="vad_barge_in"> AIが話している間も聞く（話しかけると割り込む。オフならAIの声を拾わない。AIが考えている間は、どちらでも聞かない）</label>
           <p class="note" id="micLevel">マイクの音：（常に聞くモードで、対話画面をクリックすると表示）</p>
           <div style="height:6px;background:#0b0c0e;border-radius:3px;position:relative;margin-top:4px">
             <div id="micBar" style="position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);border-radius:3px"></div>
